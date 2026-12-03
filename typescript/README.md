@@ -691,7 +691,11 @@ sovdev_log(INFO, FUNCTIONNAME, msg, PEER_SERVICES.BRREG, input, output);
 
 Everything above assumes a server-like process that keeps running. A command that runs for a fraction of a second, thousands of times a day — a CLI tool, a cron job, a Lambda-style function — behaves the same way underneath, but three things are worth knowing up front:
 
-**1. Flush/shutdown cost.** `sovdev_shutdown()` always flushes before it exits. Against a reachable collector this typically takes ~16-18ms. Against an unreachable one, it can take up to the configured exporter timeout — **~30 seconds by default** — unless you bound it:
+**1. Flush/shutdown cost.** `sovdev_shutdown()` always flushes before it exits, but what that costs depends entirely on what's configured:
+
+- **No `OTEL_EXPORTER_OTLP_*_ENDPOINT` (or generic `OTEL_EXPORTER_OTLP_ENDPOINT`) set at all** — nothing is ever dialed for that signal; `sovdev_shutdown()` returns in a few milliseconds. This is the common case for a CLI tool that only wants local file/console logs.
+- **Configured and reachable** — typically ~16-18ms.
+- **Configured but unreachable** — can take up to the configured exporter timeout, **~30 seconds by default**, unless you bound it:
 
 ```typescript
 await sovdev_shutdown(300); // give up after 300ms instead of waiting up to ~30s
@@ -1124,9 +1128,9 @@ Every environment variable the library reads, what it defaults to, and whether i
 | `OTEL_SERVICE_NAME` | — | Checked by `sovdev_validate_config()` only, as a sanity check against what you passed to `sovdev_initialize()` — the logger itself takes the service name as a function argument, not from this var | No (informational only) |
 | `SERVICE_VERSION` | `npm_package_version`, then `package.json`'s version, then `"unknown"` | `service_version` on every log entry, if `sovdev_initialize()`'s own version argument is omitted | No |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | Generic fallback endpoint for **all three signals** (logs/metrics/traces) when the signal-specific variable below isn't set | No — fallback only |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://localhost:4318/v1/logs` | Logs exporter target | **Yes**, to send logs anywhere but `localhost:4318` |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://localhost:4318/v1/metrics` | Metrics exporter target | **Yes**, to send metrics anywhere but `localhost:4318` |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://localhost:4318/v1/traces` | Traces exporter target | **Yes**, to send traces anywhere but `localhost:4318` |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | **none — logs export is off** | Logs exporter target. With neither this nor the generic fallback set, logs export is skipped entirely: no exporter is created, nothing is dialed, not even `localhost:4318` | **Yes** — without one of these two, logs are never exported |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | **none — metrics export is off** | Same rule as logs: with neither this nor the generic fallback set, metrics export is skipped entirely — no periodic exporter, no network call, ever | **Yes** — without one of these two, metrics are never exported |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | **none — trace export is off** | Same rule again for traces. `trace_id`/`span_id` generation and file/console correlation are unaffected either way — only *exporting* spans needs one of these two set | **Yes** — without one of these two, traces are never exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` | — | Comma-separated `key=value` headers sent with every OTLP request (e.g. `Host`, `Authorization`) | Backend-specific — required whenever your collector needs auth or host-based routing |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | — | Checked by `sovdev_validate_config()`'s warnings only (recommends `http/protobuf`) — the library always speaks HTTP regardless of this variable | No |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | unset (no bound added) | Fallback timeout in ms for `sovdev_flush()`/`sovdev_shutdown()` when neither call passes its own `timeoutMs` argument | No |

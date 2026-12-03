@@ -425,7 +425,7 @@ function createTransports(serviceName?: string): winston.transport[] {
   // 1. CONSOLE TRANSPORT: Optional, controlled by LOG_TO_CONSOLE environment variable
   //    Smart default: enabled if no OTLP endpoint configured (fallback), otherwise disabled
   const isDevelopment = process.env.NODE_ENV !== 'production';
-  const hasOtlpEndpoint = !!process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT;
+  const hasOtlpEndpoint = has_signal_endpoint(process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
   const logToConsole =
     process.env.LOG_TO_CONSOLE !== undefined
       ? process.env.LOG_TO_CONSOLE === 'true'
@@ -908,14 +908,35 @@ class internal_sovdev_logger {
 // =============================================================================
 
 /**
+ * Does this signal have an endpoint configured at all -- its own
+ * signal-specific env var, or the generic OTEL_EXPORTER_OTLP_ENDPOINT
+ * fallback? Shared by traces/metrics/logs setup and by createTransports()'s
+ * LOG_TO_CONSOLE smart default, so "is this signal configured" is answered
+ * the same way everywhere instead of drifting between call sites.
+ */
+function has_signal_endpoint(signal_endpoint: string | undefined): boolean {
+  return !!(signal_endpoint || process.env.OTEL_EXPORTER_OTLP_ENDPOINT);
+}
+
+/**
  * Configure OpenTelemetry Metrics
  * Creates automatic metrics for operations, errors, duration, and active operations
+ *
+ * Returns null without creating anything (exporter, reader, provider) when no
+ * metrics endpoint is configured -- a process with zero OTEL_EXPORTER_OTLP_*
+ * vars set must never dial a default localhost collector. Every caller of
+ * globalMetrics already null-checks it, so this needs no new guard code.
  */
 function configure_metrics(
   service_name: string,
   service_version: string,
   session_id: string
 ): MeterProvider | null {
+  if (!has_signal_endpoint(process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)) {
+    diag_log('📊 OTLP Metrics: no endpoint configured -- export disabled');
+    return null;
+  }
+
   try {
     const resource = resourceFromAttributes({
       [ATTR_SERVICE_NAME]: service_name,
@@ -1017,9 +1038,6 @@ function configure_opentelemetry(
       session_id: session_id, // Session grouping for execution tracking
     });
 
-    // Configure exporters based on environment
-    const environment = process.env.NODE_ENV || 'development';
-
     // TRACE EXPORTER AND PROVIDER
     // CRITICAL: Must create and register TracerProvider BEFORE SDK initialization
     // The SDK's auto-instrumentation needs an active TracerProvider to work
@@ -1027,33 +1045,46 @@ function configure_opentelemetry(
       process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ||
       process.env.OTEL_EXPORTER_OTLP_ENDPOINT ||
       'http://localhost:4318/v1/traces';
-
-    // No explicit `headers` here — OTEL_EXPORTER_OTLP_HEADERS is a standard OTel env
-    // var (key1=value1,key2=value2 format); the exporter reads it natively.
-    const trace_exporter = new OTLPTraceExporter({
-      url: trace_endpoint,
-    });
+    const traces_endpoint_configured = has_signal_endpoint(
+      process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+    );
 
     // Configure BatchSpanProcessor for short-lived applications
     // Default scheduledDelayMillis=5000ms is too long for tests/short apps
     // spanProcessors is a constructor option as of @opentelemetry/sdk-trace 2.x --
     // BasicTracerProvider.addSpanProcessor() was removed
+    //
+    // The TracerProvider itself is ALWAYS created and registered, even with no
+    // endpoint configured: trace_id/span_id generation and active-span tracking
+    // (what correlates file/console log entries) come from the provider's ID
+    // generator, not from a span processor -- only export on span-end needs one.
+    // With no endpoint configured, spanProcessors is simply empty, so nothing is
+    // ever dialed, but correlation keeps working exactly as today.
     const tracer_provider = new BasicTracerProvider({
       resource,
-      spanProcessors: [
-        new BatchSpanProcessor(trace_exporter, {
-          maxQueueSize: 2048, // Default: keep large queue
-          scheduledDelayMillis: 1000, // Export every 1s (vs default 5s)
-          exportTimeoutMillis: 30000, // Default: 30s timeout
-          maxExportBatchSize: 512, // Default: batch size
-        }),
-      ],
+      spanProcessors: traces_endpoint_configured
+        ? [
+            // No explicit `headers` here — OTEL_EXPORTER_OTLP_HEADERS is a standard
+            // OTel env var (key1=value1,key2=value2 format); the exporter reads it
+            // natively.
+            new BatchSpanProcessor(new OTLPTraceExporter({ url: trace_endpoint }), {
+              maxQueueSize: 2048, // Default: keep large queue
+              scheduledDelayMillis: 1000, // Export every 1s (vs default 5s)
+              exportTimeoutMillis: 30000, // Default: 30s timeout
+              maxExportBatchSize: 512, // Default: batch size
+            }),
+          ]
+        : [],
     });
 
     // CRITICAL: Set global BEFORE SDK initialization
     trace.setGlobalTracerProvider(tracer_provider);
 
-    diag_log('🔍 OTLP Trace exporter configured for:', trace_endpoint);
+    if (traces_endpoint_configured) {
+      diag_log('🔍 OTLP Trace exporter configured for:', trace_endpoint);
+    } else {
+      diag_log('🔍 OTLP Trace export disabled -- no endpoint configured');
+    }
     diag_log('✅ Global TracerProvider set (before SDK)');
 
     // LOG EXPORTER (NEW - IMPROVED)
@@ -1062,7 +1093,7 @@ function configure_opentelemetry(
     const log_endpoint =
       process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
-    if (log_endpoint || environment === 'development') {
+    if (has_signal_endpoint(process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT)) {
       // No explicit `headers` here — OTEL_EXPORTER_OTLP_HEADERS is a standard OTel env
       // var (key1=value1,key2=value2 format); the exporter reads it natively.
       const log_exporter = new OTLPLogExporter({
@@ -1083,12 +1114,33 @@ function configure_opentelemetry(
         log_endpoint || 'http://localhost:4318/v1/logs'
       );
       diag_log('📡 BatchLogRecordProcessor added to LoggerProvider');
+    } else {
+      diag_log('📡 OTLP Log export disabled -- no endpoint configured');
     }
 
     // NODE SDK CONFIGURATION (auto-instrumentation)
     // NOTE: TracerProvider is already set globally above, SDK will use it
+    //
+    // spanProcessors/metricReaders/logRecordProcessors are passed as EMPTY
+    // arrays deliberately, not omitted. NodeSDK, when none of these three
+    // options is passed, auto-configures its OWN independent trace/metrics/logs
+    // pipelines straight from OTEL_TRACES_EXPORTER/OTEL_METRICS_EXPORTER/
+    // OTEL_LOGS_EXPORTER (each defaulting to "otlp" against the standard env
+    // vars/localhost:4318 when unset) -- entirely separate from the tracer_
+    // provider/logger_provider/meter_provider this file already builds and
+    // globally registers above/in configure_metrics(). That hidden second set
+    // of pipelines was the actual source of the ~30s shutdown hang this plan
+    // fixes (confirmed by instrumenting with zero OTEL_EXPORTER_OTLP_* vars
+    // set: disabling only this file's own providers' processors, as the first
+    // pass at this fix did, left otelSDK.shutdown() still hanging -- because
+    // it was awaiting these separate, NodeSDK-internal pipelines). Passing
+    // empty arrays here stops NodeSDK from creating them at all; this file's
+    // own providers remain the only ones ever doing real exporting.
     const sdk = new NodeSDK({
       resource,
+      spanProcessors: [],
+      metricReaders: [],
+      logRecordProcessors: [],
       instrumentations: [
         getNodeAutoInstrumentations({
           // Enable Winston instrumentation for automatic trace context injection
@@ -1606,7 +1658,7 @@ function initialize_sovdev_logger(
   hasWarnedAboutActingUser = false;
 
   const is_development = process.env.NODE_ENV !== 'production';
-  const has_otlp_endpoint = !!process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT;
+  const has_otlp_endpoint = has_signal_endpoint(process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
   const log_to_console =
     process.env.LOG_TO_CONSOLE !== undefined
       ? process.env.LOG_TO_CONSOLE === 'true'
@@ -1625,7 +1677,7 @@ function initialize_sovdev_logger(
   );
   diag_log(`   ├── File: ${log_to_file ? 'Enabled' : 'Disabled'}`);
   diag_log(
-    `   └── OTLP: ${has_otlp_endpoint ? 'Configured' : '⚠️  Not configured (using localhost:4318)'}`
+    `   └── OTLP: ${has_otlp_endpoint ? 'Configured' : '⚠️  Not configured (export disabled)'}`
   );
 
   if (!has_otlp_endpoint && !log_to_console && !log_to_file) {
