@@ -2,9 +2,10 @@
 schema: urb-plan/1
 kind: plan
 ref: issue26-ollacrm-feedback-fixes
-status: backlog
+status: active
 owner: sovdev-logger
 investigation: issue26-ollacrm-feedback
+started: 2026-12-03
 ---
 
 # Plan: ollacrm feedback — severity, connectivity check, and the onboarding gaps
@@ -19,11 +20,11 @@ Ships the verified, no-design-ambiguity half of GitHub issue #26: the `TRACE`/`F
 
 **Last Updated**: 2026-09-07
 
-**Investigation**: [INVESTIGATE-issue26-ollacrm-feedback.md](INVESTIGATE-issue26-ollacrm-feedback.md) — items 2, 3, 4 (Option 4A), 5, and 6 (Option 6A). Item 1 needs no code change, only a reply on the issue. Item 6's Option 6B (the preload entry point) is deliberately **not** in this plan; see "Explicitly out of scope".
+**Investigation**: [INVESTIGATE-issue26-ollacrm-feedback.md](../backlog/INVESTIGATE-issue26-ollacrm-feedback.md) — items 2, 3, 4 (Option 4A), 5, and 6 (Option 6A). Item 1 needs no code change, only a reply on the issue. Item 6's Option 6B (the preload entry point) is deliberately **not** in this plan; see "Explicitly out of scope".
 
 **Source**: [Issue #26](https://github.com/helpers-no/sovdev-logger/issues/26), still open, last updated 2026-07-14.
 
-**Priority**: High — Tier 1 of [1PRIORITY.md](1PRIORITY.md), and the connectivity bug has been known and unfixed since issue #23.
+**Priority**: High — Tier 1 of [1PRIORITY.md](../backlog/1PRIORITY.md), and the connectivity bug has been known and unfixed since issue #23.
 
 ---
 
@@ -62,6 +63,32 @@ Found while triaging bus #2455 (`urb-agents-maintainer`, a new CLI consumer) aga
 
 Not blocking Phase 1 from starting — just changing where Phase 2 actually edits, and widening the decision in 1.2 to name both levels. Cross-referenced from the new `INVESTIGATE-cli-short-lived-process-findings-from-urb-ollacrm-crm-fields.md` (item 6), which hit the same wire-format question from a different consumer and should not spawn a second, duplicate fix for this.
 
+### 2026-12-04 addendum: Phase 1 is answered — FATAL is TypeScript-only, and task 1.1's question has a definitive answer
+
+Checked both languages side by side directly (`typescript/src/logger.ts`'s `map_to_winston_level` vs. `python/src/logger.py:477-487`'s `map_to_python_level`), rather than assuming the bug is symmetric as the 2026-12-03 addendum above feared:
+
+**FATAL is not a cross-language bug — it's TypeScript-only.** Python already maps `"fatal"` → `logging.CRITICAL` (50), and `opentelemetry-sdk`'s own `std_to_otel()` (verified below) maps `CRITICAL` → `SeverityNumber.FATAL` correctly. Only TypeScript's Winston-level collapse (`fatal`→`'error'`, since Winston has no built-in `fatal` level) loses this distinction. **This means fixing FATAL needs no Python change and carries zero cross-language conformance risk — it can ship on its own, any time, independent of the TRACE decision below.**
+
+**Task 1.1 answered, definitively, not assumed.** Installed `opentelemetry-sdk` 1.45.3 in a scratch venv and read `opentelemetry.sdk._logs._internal`'s actual `std_to_otel()` and `LoggingHandler._translate()` source directly:
+
+```python
+def std_to_otel(levelno: int) -> SeverityNumber:
+    if levelno < 10:
+        return SeverityNumber.UNSPECIFIED
+    if levelno > 53:
+        return SeverityNumber.FATAL4
+    return _STD_TO_OTEL[levelno]
+```
+
+Confirmed empirically (`std_to_otel(5)` → `SeverityNumber.UNSPECIFIED`, same for any value 1-9): **a custom Python level registered below `DEBUG` (10) via `logging.addLevelName()` does NOT reach the exporter as `TRACE` — it is hard-floored to `UNSPECIFIED`.** There is also no override hook: `_translate()` always computes `severity_number = std_to_otel(record.levelno)` with no way to pass an explicit `SeverityNumber` through the standard `LoggingHandler`. One extra trap worth naming: `severity_text` is derived separately from `record.levelname`, so a custom level named `"TRACE"` would show correct *text* ("TRACE") alongside an incorrect, uninformative *number* (`UNSPECIFIED`) — arguably a worse, more confusing state than today's honest `DEBUG`/`DEBUG`.
+
+**What this means for 1.2:** Option (a) ("fix both levels, both languages" via a Python custom level number) **is not achievable through the standard `LoggingHandler`** — it would need bypassing `logging.Logger`/`LoggingHandler` entirely for TRACE calls and constructing an OTel `LogRecord` by hand with an explicit `severity_number=SeverityNumber.TRACE`, which is a materially bigger, more invasive change than "register a custom level" — not scoped or estimated here. The realistic choices for TRACE are now narrower:
+- **(a')** the hand-built-LogRecord approach above, scoped as its own follow-up if the maintainer wants true parity badly enough to justify bypassing the standard logging-to-OTel bridge in Python
+- **(b)** fix TypeScript only, document the Python TRACE→DEBUG mapping as a recorded, permanent (not just temporary) conformance exception — now the pragmatic default, since (a) was over-estimated as "more work," not "needs a different mechanism entirely"
+- **(c)** don't fix TRACE at all, correct the docs
+
+FATAL, independently, should just be fixed in TypeScript now — it was never blocked by any of the above.
+
 ---
 
 ## Phase 1: Decide the TRACE severity question across both languages
@@ -70,7 +97,7 @@ Do this first. It is the only part of this plan with a real decision in it, and 
 
 ### Tasks
 
-- [ ] 1.1 Determine how OTel's Python `LoggingHandler` maps a level number below `DEBUG` (10) to a `SeverityNumber` — read the installed `opentelemetry-sdk`, do not assume. Specifically: does a custom level registered at 5 via `logging.addLevelName()` reach the exporter as `TRACE`, or does the handler floor unknown levels?
+- [x] 1.1 **Answered 2026-12-04** — see the addendum above. `opentelemetry-sdk` 1.45.3's `std_to_otel()` hard-floors any level number below 10 to `SeverityNumber.UNSPECIFIED`, with no override hook in `LoggingHandler._translate()`. A custom level below `DEBUG` does NOT reach the exporter as `TRACE`. Verified by installing the real package and reading its source, not assumed.
 - [ ] 1.2 Pick one of, **deciding for both TRACE and FATAL together** (see the 2026-12-03 addendum above — same bug, same fix shape, FATAL's Python mapping unchecked so far):
       **(a) Fix both levels, both languages** — real TRACE/FATAL severities in TypeScript (via Winston custom levels, since neither exists in Winston's default set — that's the actual reason `map_to_winston_level` collapses them today) and in Python. Correct everywhere, conformance preserved, more work on the Python side.
       **(b) Fix TypeScript, defer Python** — only if 1.1 shows the Python fix is genuinely non-trivial; requires a recorded, dated conformance exception and a follow-up plan, because an undocumented divergence is what the comparator is for.
