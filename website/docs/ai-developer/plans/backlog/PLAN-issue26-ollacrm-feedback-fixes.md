@@ -9,7 +9,7 @@ investigation: issue26-ollacrm-feedback
 
 # Plan: ollacrm feedback — severity, connectivity check, and the onboarding gaps
 
-Ships the verified, no-design-ambiguity half of GitHub issue #26: the `TRACE` severity collision, the connectivity check that reads a real success response as a failure, the three onboarding-doc gaps, the auto-instrumentation import-order warning, and consumer test-setup guidance — leaving the `sovdev-logger/register` preload entry point to its own follow-up plan.
+Ships the verified, no-design-ambiguity half of GitHub issue #26: the `TRACE`/`FATAL` severity collision (broadened 2026-12-03 — see addendum below; FATAL has the identical bug and the real fix is a different line than originally scoped), the connectivity check that reads a real success response as a failure, the three onboarding-doc gaps, the auto-instrumentation import-order warning, and consumer test-setup guidance — leaving the `sovdev-logger/register` preload entry point to its own follow-up plan.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
@@ -47,6 +47,21 @@ Five things, all re-verified against `main` on 2026-09-07 rather than taken from
 
 That makes item 1 a **conformance decision, not a one-line fix**: change TypeScript alone and the two implementations emit different severities for the same call, which is exactly what `tools/validation/uis/compare-with-master.sh` exists to refuse. Phase 1 decides it before any code changes.
 
+### 2026-12-03 addendum: this plan's own root-cause location is wrong, and its scope is half the bug
+
+Found while triaging bus #2455 (`urb-agents-maintainer`, a new CLI consumer) against this plan, re-verified directly in `typescript/src/logger.ts` on `main` today — **the fix target above (`logger.ts:203`'s `severity_map`) is dead code, not the bug.**
+
+`severity_map['trace']`/`['fatal']` can never run. `write_log()` calls `baseLogger.log(this.map_to_winston_level(level), log_entry)` (line 625) — and `map_to_winston_level()` (line 663) *already* collapses `trace→'debug'` and `fatal→'error'` before Winston's `.log()` is even called. By the time `open_telemetry_winston_transport.log()` reads `const log_level = info.level` (line 213) and looks it up in `severity_map`, `log_level` can only ever be `'debug'`/`'info'`/`'warn'`/`'error'` — never literally `'trace'` or `'fatal'`. So Phase 2.1's planned one-line change to `severity_map` would ship and visibly do nothing: the OTel severityNumber would stay `DEBUG` for TRACE regardless, because the real collapse happens earlier, in `map_to_winston_level`, not in the map this plan points at.
+
+**And it's not TRACE-only.** `map_to_winston_level` collapses `fatal→'error'` with the exact same pattern (line 675-676), and `severity_map['fatal']` is equally dead code. This also isn't just an OTel-severityNumber problem: `map_to_winston_level`'s return value becomes `info.level` for *every* transport — it's the `"level"` field written to `./logs/dev.log` and the `severityText` sent over OTLP, not only the `severityNumber` this plan's Problem section describes. A consumer logging at `fatal` today gets `level:"error"` everywhere, indistinguishable on disk from a real `error` call — which directly undercuts `logLevels.ts`'s own stated purpose for the two levels ("ERROR and FATAL levels trigger ServiceNow incidents" — if a caller specifically reached for FATAL to signal something worse than ERROR, that distinction is silently lost).
+
+**What this changes for Phase 1/2, once picked up:**
+- The real fix is in `map_to_winston_level()` (and almost certainly needs Winston configured with custom levels — `trace`/`fatal` aren't in Winston's default level set at all, which is presumably *why* the collapse was written there in the first place), not a one-line edit to `severity_map`.
+- Phase 1's decision (1.1-1.4) needs to cover **both** TRACE and FATAL together, not TRACE alone — they're the same bug, fixing one without the other leaves the codebase in a half-fixed, harder-to-reason-about state, and FATAL has no Python-side equivalent question to block on (Python's `fatal` mapping wasn't checked here — worth doing in the same pass).
+- `severity_map`'s now-genuinely-dead `trace`/`fatal` entries (assuming the real fix moves to `map_to_winston_level`) should either start being reachable (if Winston gets custom levels) or be deleted — don't leave unreachable code pretending to be the fix.
+
+Not blocking Phase 1 from starting — just changing where Phase 2 actually edits, and widening the decision in 1.2 to name both levels. Cross-referenced from the new `INVESTIGATE-cli-short-lived-process-findings-from-urb-ollacrm-crm-fields.md` (item 6), which hit the same wire-format question from a different consumer and should not spawn a second, duplicate fix for this.
+
 ---
 
 ## Phase 1: Decide the TRACE severity question across both languages
@@ -56,10 +71,10 @@ Do this first. It is the only part of this plan with a real decision in it, and 
 ### Tasks
 
 - [ ] 1.1 Determine how OTel's Python `LoggingHandler` maps a level number below `DEBUG` (10) to a `SeverityNumber` — read the installed `opentelemetry-sdk`, do not assume. Specifically: does a custom level registered at 5 via `logging.addLevelName()` reach the exporter as `TRACE`, or does the handler floor unknown levels?
-- [ ] 1.2 Pick one of:
-      **(a) Fix both** — `trace: SeverityNumber.TRACE` in TypeScript, a real TRACE level in Python. Correct in both, conformance preserved, more work on the Python side.
+- [ ] 1.2 Pick one of, **deciding for both TRACE and FATAL together** (see the 2026-12-03 addendum above — same bug, same fix shape, FATAL's Python mapping unchecked so far):
+      **(a) Fix both levels, both languages** — real TRACE/FATAL severities in TypeScript (via Winston custom levels, since neither exists in Winston's default set — that's the actual reason `map_to_winston_level` collapses them today) and in Python. Correct everywhere, conformance preserved, more work on the Python side.
       **(b) Fix TypeScript, defer Python** — only if 1.1 shows the Python fix is genuinely non-trivial; requires a recorded, dated conformance exception and a follow-up plan, because an undocumented divergence is what the comparator is for.
-      **(c) Neither** — reject the fix and correct both languages' *documentation* to say TRACE is an alias for DEBUG. Cheapest, and honest, but it discards a real distinction the OTel enum already gives us.
+      **(c) Neither** — reject the fix and correct both languages' *documentation* to say TRACE/FATAL are aliases for DEBUG/ERROR. Cheapest, and honest, but it discards a real distinction the OTel enum already gives us, and undercuts the documented ERROR-vs-FATAL incident-severity convention.
 - [ ] 1.3 Answer **[Q1]** from the investigation: does the change need a consumer-facing migration note? Check the two dashboard JSONs in `tools/dashboards/` and the docs for any query or panel that filters on severity, so the answer is measured rather than assumed.
 - [ ] 1.4 Record the decision and its reasoning in this plan before writing code.
 
@@ -73,7 +88,7 @@ User confirms the decision. Nothing has been implemented yet, deliberately.
 
 ### Tasks
 
-- [ ] 2.1 Item 1, per the Phase 1 decision: `typescript/src/logger.ts:203`, and the Python side if 1.2 chose (a).
+- [ ] 2.1 Item 1, per the Phase 1 decision: the real edit is `typescript/src/logger.ts:663` (`map_to_winston_level`, where the collapse actually happens) plus whatever Winston-custom-levels setup that requires — not the dead `severity_map` entries at line 203/208 alone — covering **both** `trace` and `fatal`, and the Python side if 1.2 chose (a).
 - [ ] 2.2 Item 2: `typescript/src/logger.ts:1266` — treat **any 2xx** as reachable rather than allowlisting one status at a time. This answers **[Q2]** with the repo's own precedent: `tools/validation/grafana-cloud/probe-otlp-ingest.ts:35` already uses `response.ok`, i.e. any 2xx, to decide the same question. Keep the `404` and `400` branches exactly as they are — both carry a specific, useful message.
 - [ ] 2.3 Add a unit test for each fix. The severity test must assert the exported `SeverityNumber`, not the Winston level name — the level name was never wrong, which is why this bug survived.
 - [ ] 2.4 `npm run build && npm run lint` in `typescript/`.
@@ -129,7 +144,7 @@ User confirms the TRACE severity is correct in the live backend and that `sovdev
 
 ## Acceptance Criteria
 
-- [ ] A TRACE-level log arrives in a real backend with the severity the Phase 1 decision specifies — verified by reading it back, not by inspecting the map
+- [ ] A TRACE-level **and** a FATAL-level log each arrive in a real backend with the severity the Phase 1 decision specifies — verified by reading it back, not by inspecting the map
 - [ ] `sovdev_test_otlp_connection()` reports reachable for any 2xx, verified against a real endpoint that returns 204
 - [ ] `compare-with-master.sh python` passes, or fails only on a divergence recorded and dated in this plan
 - [ ] All three onboarding gaps documented, with the ServiceNow warning ahead of the first test-log step
@@ -151,10 +166,10 @@ User confirms the TRACE severity is correct in the live backend and that `sovdev
 
 ## Files to Modify
 
-- `typescript/src/logger.ts` — severity map (line ~203), connectivity status check (line ~1266)
-- `python/src/logger.py` — level mapping (line ~480), only if Phase 1 chooses (a)
+- `typescript/src/logger.ts` — `map_to_winston_level` (line ~663, the actual collapse — see 2026-12-03 addendum), possibly Winston's level config to add custom `trace`/`fatal` levels, connectivity status check (line ~1266); the `severity_map` entries at line ~203/208 are dead code today and should either become reachable or be removed, not edited in place as if they were the fix
+- `python/src/logger.py` — level mapping (line ~480), only if Phase 1 chooses (a); check the `fatal` mapping too, not just `trace`
 - `python/src/log_levels.py` — the severity comment (line ~18), whichever way Phase 1 decides, since it is currently wrong either way
-- `typescript/src/logLevels.ts` — TRACE comment, if the decision changes what the level means
+- `typescript/src/logLevels.ts` — TRACE/FATAL comments, if the decision changes what either level means
 - `typescript/test/` — one unit test per fix
 - `website/docs/using/onboarding/index.md` — three gaps plus the import-order warning
 - `typescript/README.md` — import-order warning, new "Testing your integration" section
