@@ -1473,7 +1473,7 @@ async function testEndpoint(
         });
 
         res.on('end', () => {
-          if (res.statusCode === 200 || res.statusCode === 202) {
+          if (res.statusCode === 200 || res.statusCode === 202 || res.statusCode === 204) {
             resolve({ reachable: true });
           } else if (res.statusCode === 404) {
             resolve({

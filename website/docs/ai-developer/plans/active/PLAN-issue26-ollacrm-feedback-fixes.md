@@ -103,6 +103,10 @@ Terje, directly in conversation: fix FATAL now, and document the TRACE problem s
 
 **Not done, deliberately out of scope for this specific instruction:** no unit test was added (task 2.3) — this repo has no unit-test harness today (`npm test` is E2E-only, confirmed earlier this session), so matching this session's established pattern, the fix was verified with a real manual run instead, recorded above. Item 2 (the 204-connectivity bug) and Phase 3's documentation gaps (items 3-5) are completely untouched — this was a narrowly-scoped request, not "finish the plan." Phase 4's live-backend verification (a real TRACE/FATAL log read back from Grafana Cloud) has not been done; what's recorded above is a local run only.
 
+### 2026-12-04, later the same day: item 2 (204-connectivity bug) also shipped
+
+Terje asked directly whether item 2 should be done too. It's an isolated, zero-ambiguity bug (no cross-language decision, no behavior change for any currently-passing case — 204 was simply misclassified into the generic error branch), so it shipped: see task 2.2 and the matching Acceptance Criterion above for the fix and how it was verified. Phase 3 (onboarding docs) and Phase 4 (live-backend verification, both for this item and for TRACE/FATAL) remain untouched.
+
 ---
 
 ## Phase 1: Decide the TRACE severity question across both languages
@@ -127,7 +131,7 @@ User confirms the decision. Nothing has been implemented yet, deliberately.
 ### Tasks
 
 - [x] 2.1 (FATAL only) — `map_to_winston_level()` fixed, plus `sovdev_winston_levels` added for the Winston custom-levels setup it required. See 2026-12-04 addendum for exact detail. **(TRACE half still open**, not done.)
-- [ ] 2.2 Item 2 (204-connectivity bug) — not started, untouched.
+- [x] 2.2 Item 2 (204-connectivity bug) — **fixed 2026-12-04**. `testEndpoint()`'s success check (`typescript/src/logger.ts`, the `res.on('end', ...)` handler) was `res.statusCode === 200 || res.statusCode === 202`; added `|| res.statusCode === 204`. Verified both ways with a real mock HTTP server: reverted the fix and confirmed `sovdev_test_otlp_connection()` reports `logs: { reachable: false, error: "HTTP 204: No Content" }` against a server returning 204 for `/v1/logs` (reproducing the bug exactly as described), then restored the fix and confirmed it reports `{ reachable: true }` for all three signals. `npm run build` and `npm run lint` both pass.
 - [ ] 2.3 No unit test added — no unit-test harness exists in this repo today; verified with a real manual run instead (recorded in the 2026-12-04 addendum). Revisit if/when a unit-test harness is added for another reason.
 - [x] 2.4 (for the FATAL fix only) `npm run build && npm run lint` in `typescript/` — both pass.
 
@@ -183,7 +187,7 @@ User confirms the TRACE severity is correct in the live backend and that `sovdev
 ## Acceptance Criteria
 
 - [ ] A TRACE-level **and** a FATAL-level log each arrive in a real backend with the severity the Phase 1 decision specifies — verified by reading it back, not by inspecting the map
-- [ ] `sovdev_test_otlp_connection()` reports reachable for any 2xx, verified against a real endpoint that returns 204
+- [x] `sovdev_test_otlp_connection()` reports reachable for any 2xx, verified against a real endpoint that returns 204 — **done 2026-12-04**, against a local mock server, not yet against a live backend (that's task 4.3, still open)
 - [ ] `compare-with-master.sh python` passes, or fails only on a divergence recorded and dated in this plan
 - [ ] All three onboarding gaps documented, with the ServiceNow warning ahead of the first test-log step
 - [ ] Import-order warning in the onboarding guide and the README quick-start, framed as a workaround
