@@ -2,12 +2,13 @@
 schema: urb-plan/1
 kind: plan
 ref: no-endpoint-means-no-exporter
-status: active
+status: completed
 owner: sovdev-logger
 created: 2026-12-03
 work_items: [2455]
 investigation: cli-short-lived-process-findings-from-urb-ollacrm-crm-fields
 started: 2026-12-03
+completed: 2026-12-03
 ---
 
 # No-endpoint-means-no-exporter
@@ -123,3 +124,7 @@ User (real conversation user, same session) reviewed this output directly as it 
 - `typescript/README.md`
 - `website/docs/ai-developer/plans/backlog/INVESTIGATE-cli-short-lived-process-findings-from-urb-ollacrm-crm-fields.md` (mark items 3 and 4 resolved, link this plan)
 - `website/docs/ai-developer/plans/backlog/1PRIORITY.md` (re-rank if this changes the investigation's remaining scope)
+
+## How it ended
+
+completed
