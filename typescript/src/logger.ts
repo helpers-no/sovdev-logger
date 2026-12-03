@@ -41,7 +41,115 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 // Import log levels from separate module
-import { sovdev_log_level } from './logLevels';
+import { sovdev_log_level, SOVDEV_LOGLEVELS, SOVDEV_LOGLEVEL_RANK } from './logLevels';
+
+// =============================================================================
+// DIAGNOSTIC OUTPUT (quiet mode)
+// =============================================================================
+
+/**
+ * Gate for the library's own progress/diagnostic lines (session banner, the
+ * settings box, "X configured for...", flush/shutdown steps) -- never for a
+ * genuine warning or error (console.warn/console.error calls elsewhere in
+ * this file), which stay visible regardless, and never for the write_log()
+ * fallback that prints a log entry that failed to reach any transport --
+ * that path is the only way that data would be seen at all, so it is never
+ * silenced. SOVDEV_LOG_QUIET=true for a consumer whose stdout is its result
+ * (e.g. a CLI command), not a server's console.
+ */
+function diag_log(...args: unknown[]): void {
+  if (process.env.SOVDEV_LOG_QUIET !== 'true') {
+    console.log(...args);
+  }
+}
+
+// =============================================================================
+// CALLER-SET FLUSH/SHUTDOWN TIMEOUT
+// =============================================================================
+
+/**
+ * The timeout to bound a flush/shutdown call by: the explicit argument if
+ * given, else OTEL_EXPORTER_OTLP_TIMEOUT if set, else undefined (meaning
+ * "no bound added by us" -- today's behavior, governed only by each
+ * exporter's own internal timeout, e.g. exportTimeoutMillis below).
+ */
+function resolve_flush_timeout_ms(explicit_timeout_ms?: number): number | undefined {
+  if (typeof explicit_timeout_ms === 'number') {
+    return explicit_timeout_ms;
+  }
+  const from_env = process.env.OTEL_EXPORTER_OTLP_TIMEOUT;
+  if (from_env === undefined) {
+    return undefined;
+  }
+  const parsed = Number(from_env);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/**
+ * Run `work` to completion, but don't let it hold the caller past
+ * `timeout_ms`. `work` never rejects (both call sites below already catch
+ * internally), so there is nothing to swallow if the timer wins -- `work`
+ * simply keeps running in the background and its result is discarded,
+ * exactly like the caller giving up on it themselves. undefined timeout_ms
+ * means "no bound" -- `work` is awaited exactly as before this existed.
+ */
+// =============================================================================
+// MINIMUM LOG LEVEL (SOVDEV_LOG_LEVEL)
+// =============================================================================
+
+/** Resolved once per process and cached -- a bare env-var read on every log
+ * call would be cheap enough, but caching also means an invalid value only
+ * warns once, not on every call. */
+let cached_minimum_log_level: { resolved: sovdev_log_level | undefined } | undefined;
+
+function get_minimum_log_level(): sovdev_log_level | undefined {
+  if (cached_minimum_log_level) {
+    return cached_minimum_log_level.resolved;
+  }
+  const raw = process.env.SOVDEV_LOG_LEVEL;
+  if (!raw) {
+    cached_minimum_log_level = { resolved: undefined };
+    return undefined;
+  }
+  const normalized = raw.toLowerCase();
+  if ((Object.values(SOVDEV_LOGLEVELS) as string[]).includes(normalized)) {
+    cached_minimum_log_level = { resolved: normalized as sovdev_log_level };
+  } else {
+    console.warn(
+      `⚠️  SOVDEV_LOG_LEVEL="${raw}" is not one of trace|debug|info|warn|error|fatal -- ignoring, logging everything.`
+    );
+    cached_minimum_log_level = { resolved: undefined };
+  }
+  return cached_minimum_log_level.resolved;
+}
+
+/**
+ * Whether a call at `level` should be built and written at all, given
+ * SOVDEV_LOG_LEVEL. Checked before create_log_entry() runs, so a dropped
+ * call costs only this comparison -- no UUID generation, no object
+ * allocation, no transport touched.
+ */
+function should_log(level: sovdev_log_level): boolean {
+  const minimum = get_minimum_log_level();
+  if (minimum === undefined) {
+    return true;
+  }
+  return SOVDEV_LOGLEVEL_RANK[level] >= SOVDEV_LOGLEVEL_RANK[minimum];
+}
+
+async function with_optional_timeout(
+  work: () => Promise<void>,
+  timeout_ms: number | undefined
+): Promise<void> {
+  if (timeout_ms === undefined) {
+    await work();
+    return;
+  }
+  await Promise.race([
+    work(),
+    new Promise<void>((resolve) => setTimeout(resolve, timeout_ms)),
+  ]);
+}
 
 // =============================================================================
 // SPAN CONTEXT STORAGE
@@ -144,6 +252,14 @@ function getServiceVersion(): string {
 }
 
 /**
+ * The current structured_log_entry shape's version. Bump this string (and
+ * say what changed, where) the day a field's meaning changes -- a reader
+ * matching on an exact value, or absence of this field entirely, can then
+ * tell pre-versioning records (none of which have it) from current ones.
+ */
+const SOVDEV_LOG_SCHEMA_VERSION = '1';
+
+/**
  * Complete structured log entry format - complies with "Loggeloven av 2025"
  * Uses snake_case field names for consistency across all languages
  */
@@ -151,6 +267,10 @@ interface structured_log_entry {
   // Required fields
   timestamp: string;
   level?: string; // Optional - Winston will set this based on .log(level, entry)
+  // Record shape version -- bump this (and document what changed) the day
+  // any field here changes meaning, so a stored query can tell old records
+  // from new ones instead of silently misreading both the same way.
+  schema_version: string;
 
   // Service identification fields (standard names without dots)
   service_name: string; // Service identifier
@@ -214,6 +334,7 @@ class open_telemetry_winston_transport extends TransportStream {
 
       // Build attributes object with snake_case fields
       const attributes: any = {
+        schema_version: info.schema_version,
         service_name: info.service_name,
         service_version: info.service_version,
         peer_service: info.peer_service,
@@ -352,7 +473,7 @@ function createTransports(serviceName?: string): winston.transport[] {
       })
     );
 
-    console.log(`📝 File logging enabled: ${logFilePath}`);
+    diag_log(`📝 File logging enabled: ${logFilePath}`);
   }
 
   // 3. ERROR FILE TRANSPORT: Separate file for errors only (best practice)
@@ -378,7 +499,7 @@ function createTransports(serviceName?: string): winston.transport[] {
         level: 'silly', // Include all levels
       })
     );
-    console.log('📡 OpenTelemetry Winston transport configured');
+    diag_log('📡 OpenTelemetry Winston transport configured');
   }
 
   return transports;
@@ -479,6 +600,7 @@ class internal_sovdev_logger {
     const log_entry: structured_log_entry = {
       timestamp: new Date().toISOString(),
       // level field omitted - Winston will set it
+      schema_version: SOVDEV_LOG_SCHEMA_VERSION,
       service_name: this.service_name,
       service_version: this.service_version,
       peer_service: resolved_peer_service,
@@ -691,6 +813,9 @@ class internal_sovdev_logger {
     response_json?: any,
     exception_object?: any
   ): void {
+    if (!should_log(level)) {
+      return;
+    }
     const log_entry = this.create_log_entry(
       level,
       function_name,
@@ -715,6 +840,9 @@ class internal_sovdev_logger {
     peer_service: string,
     input_json?: any
   ): void {
+    if (!should_log(level)) {
+      return;
+    }
     const message = `Job ${status}: ${job_name}`;
     const context_input = {
       job_name,
@@ -748,6 +876,9 @@ class internal_sovdev_logger {
     peer_service: string,
     input_json?: any
   ): void {
+    if (!should_log(level)) {
+      return;
+    }
     const message = `Processing ${item_id} (${current}/${total})`;
     const context_input = {
       job_name,
@@ -793,11 +924,22 @@ function configure_metrics(
       session_id: session_id, // Session grouping for execution tracking
     });
 
+    // Falls back to the generic OTEL_EXPORTER_OTLP_ENDPOINT the same way the
+    // trace exporter below already does, so one variable can configure all
+    // three signals; the per-signal variable still takes priority. Matches
+    // this file's existing (not spec-appending-/v1/<signal>) shape for that
+    // variable rather than introducing a second, inconsistent interpretation
+    // of it within the same function.
+    const metrics_endpoint =
+      process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT ||
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT ||
+      'http://localhost:4318/v1/metrics';
+
     // Configure metric exporter with cumulative temporality for Prometheus compatibility.
     // No explicit `headers` here — OTEL_EXPORTER_OTLP_HEADERS is a standard OTel env
     // var (key1=value1,key2=value2 format); the exporter reads it natively.
     const metric_exporter = new OTLPMetricExporter({
-      url: process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT || 'http://localhost:4318/v1/metrics',
+      url: metrics_endpoint,
       temporalityPreference: 1, // 1 = CUMULATIVE (Prometheus compatible)
     });
 
@@ -841,14 +983,11 @@ function configure_metrics(
       }),
     };
 
-    console.log(
-      '📊 OTLP Metrics configured for:',
-      process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT || 'http://localhost:4318/v1/metrics'
-    );
-    console.log(
+    diag_log('📊 OTLP Metrics configured for:', metrics_endpoint);
+    diag_log(
       '📊 Metrics: operations.total, errors.total, operation.duration, operations.active'
     );
-    console.log('📊 Temporality: CUMULATIVE (Prometheus compatible)');
+    diag_log('📊 Temporality: CUMULATIVE (Prometheus compatible)');
 
     return meter_provider;
   } catch (error) {
@@ -914,12 +1053,14 @@ function configure_opentelemetry(
     // CRITICAL: Set global BEFORE SDK initialization
     trace.setGlobalTracerProvider(tracer_provider);
 
-    console.log('🔍 OTLP Trace exporter configured for:', trace_endpoint);
-    console.log('✅ Global TracerProvider set (before SDK)');
+    diag_log('🔍 OTLP Trace exporter configured for:', trace_endpoint);
+    diag_log('✅ Global TracerProvider set (before SDK)');
 
     // LOG EXPORTER (NEW - IMPROVED)
+    // Same OTEL_EXPORTER_OTLP_ENDPOINT fallback as metrics above.
     let logger_provider: LoggerProvider | null = null;
-    const log_endpoint = process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT;
+    const log_endpoint =
+      process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT || process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
     if (log_endpoint || environment === 'development') {
       // No explicit `headers` here — OTEL_EXPORTER_OTLP_HEADERS is a standard OTel env
@@ -937,11 +1078,11 @@ function configure_opentelemetry(
         resource,
         processors: [log_record_processor],
       });
-      console.log(
+      diag_log(
         '📡 OTLP Log exporter configured for:',
         log_endpoint || 'http://localhost:4318/v1/logs'
       );
-      console.log('📡 BatchLogRecordProcessor added to LoggerProvider');
+      diag_log('📡 BatchLogRecordProcessor added to LoggerProvider');
     }
 
     // NODE SDK CONFIGURATION (auto-instrumentation)
@@ -961,8 +1102,8 @@ function configure_opentelemetry(
       ],
     });
 
-    console.log('🔗 OpenTelemetry SDK initialized for', service_name);
-    console.log('🔍 Auto-instrumentation includes Winston and HTTP integration');
+    diag_log('🔗 OpenTelemetry SDK initialized for', service_name);
+    diag_log('🔍 Auto-instrumentation includes Winston and HTTP integration');
 
     return { sdk, loggerProvider: logger_provider, tracerProvider: tracer_provider };
   } catch (error) {
@@ -1409,7 +1550,7 @@ function initialize_sovdev_logger(
   // Generate session ID once for this execution
   // This automatically groups all logs, metrics, and traces from this run
   const session_id = uuidv4();
-  console.log(`🔑 Session ID: ${session_id}`);
+  diag_log(`🔑 Session ID: ${session_id}`);
 
   // Initialize OpenTelemetry Metrics FIRST (before SDK)
   if (!globalMeterProvider) {
@@ -1435,13 +1576,13 @@ function initialize_sovdev_logger(
     // This ensures Winston's OpenTelemetryTransport gets the correct LoggerProvider
     if (loggerProvider) {
       logs.setGlobalLoggerProvider(loggerProvider);
-      console.log('✅ Global LoggerProvider set');
+      diag_log('✅ Global LoggerProvider set');
     }
 
     if (otelSDK) {
       try {
         otelSDK.start();
-        console.log('✅ OpenTelemetry SDK started successfully');
+        diag_log('✅ OpenTelemetry SDK started successfully');
       } catch (error) {
         console.warn('⚠️  OpenTelemetry SDK start failed:', error);
         // Continue - logging should work without OTEL
@@ -1473,17 +1614,17 @@ function initialize_sovdev_logger(
   const log_to_file =
     process.env.LOG_TO_FILE !== undefined ? process.env.LOG_TO_FILE === 'true' : true;
 
-  console.log('🚀 Sovdev Logger initialized:');
-  console.log(`   ├── Service: ${effective_service_name}`);
-  console.log(`   ├── Version: ${effective_service_version}`);
-  console.log(
+  diag_log('🚀 Sovdev Logger initialized:');
+  diag_log(`   ├── Service: ${effective_service_name}`);
+  diag_log(`   ├── Version: ${effective_service_version}`);
+  diag_log(
     `   ├── Systems: ${Object.keys(effective_system_ids).join(', ') || 'None configured'}`
   );
-  console.log(
+  diag_log(
     `   ├── Console: ${log_to_console ? (is_development ? 'Colored (dev)' : 'JSON (prod)') : 'Disabled'}`
   );
-  console.log(`   ├── File: ${log_to_file ? 'Enabled' : 'Disabled'}`);
-  console.log(
+  diag_log(`   ├── File: ${log_to_file ? 'Enabled' : 'Disabled'}`);
+  diag_log(
     `   └── OTLP: ${has_otlp_endpoint ? 'Configured' : '⚠️  Not configured (using localhost:4318)'}`
   );
 
@@ -1846,29 +1987,39 @@ export type { sovdev_log_level, structured_log_entry, SovdevRequestContext };
  * meant calling it more than once silently stopped all further metrics from
  * being recorded — logs kept working, metrics didn't, with no error either
  * way. Fixed by splitting shutdown out into its own function.)
+ *
+ * @param timeout_ms Bound the whole call by this many milliseconds instead
+ * of waiting on each exporter's own internal timeout (e.g. the trace
+ * processor's `exportTimeoutMillis`, 30 seconds by default). Omit it to keep
+ * today's behavior unchanged; falls back to `OTEL_EXPORTER_OTLP_TIMEOUT` if
+ * that's set and this argument isn't. On timeout the call simply returns --
+ * whatever hadn't flushed yet keeps trying in the background and is not an
+ * error.
  */
-async function flush_sovdev_logs(): Promise<void> {
-  try {
-    if (globalTracerProvider) {
-      console.log('🔄 Flushing OpenTelemetry traces...');
-      await globalTracerProvider.forceFlush();
-      console.log('✅ OpenTelemetry traces flushed successfully');
-    }
+async function flush_sovdev_logs(timeout_ms?: number): Promise<void> {
+  await with_optional_timeout(async () => {
+    try {
+      if (globalTracerProvider) {
+        diag_log('🔄 Flushing OpenTelemetry traces...');
+        await globalTracerProvider.forceFlush();
+        diag_log('✅ OpenTelemetry traces flushed successfully');
+      }
 
-    if (globalMeterProvider) {
-      console.log('🔄 Flushing OpenTelemetry metrics...');
-      await globalMeterProvider.forceFlush();
-      console.log('✅ OpenTelemetry metrics flushed successfully');
-    }
+      if (globalMeterProvider) {
+        diag_log('🔄 Flushing OpenTelemetry metrics...');
+        await globalMeterProvider.forceFlush();
+        diag_log('✅ OpenTelemetry metrics flushed successfully');
+      }
 
-    if (globalLoggerProvider) {
-      console.log('🔄 Flushing OpenTelemetry logs...');
-      await globalLoggerProvider.forceFlush();
-      console.log('✅ OpenTelemetry logs flushed successfully');
+      if (globalLoggerProvider) {
+        diag_log('🔄 Flushing OpenTelemetry logs...');
+        await globalLoggerProvider.forceFlush();
+        diag_log('✅ OpenTelemetry logs flushed successfully');
+      }
+    } catch (error) {
+      console.warn('⚠️  OpenTelemetry flush failed:', error);
     }
-  } catch (error) {
-    console.warn('⚠️  OpenTelemetry flush failed:', error);
-  }
+  }, resolve_flush_timeout_ms(timeout_ms));
 }
 
 /**
@@ -1879,31 +2030,41 @@ async function flush_sovdev_logs(): Promise<void> {
  * the rest of the process's life (this is what clears the background batch
  * timers so a short script can exit naturally instead of hanging). For
  * anything short of "the process is ending," call `sovdev_flush()` instead.
+ *
+ * @param timeout_ms Bound the whole call (the flush it does first, plus its
+ * own shutdown steps) by this many milliseconds. Omit it to keep today's
+ * behavior unchanged; falls back to `OTEL_EXPORTER_OTLP_TIMEOUT` if that's
+ * set and this argument isn't. On timeout the call simply returns.
  */
-async function shutdown_sovdev_logger(): Promise<void> {
-  try {
-    await flush_sovdev_logs();
+async function shutdown_sovdev_logger(timeout_ms?: number): Promise<void> {
+  const resolved_timeout_ms = resolve_flush_timeout_ms(timeout_ms);
+  await with_optional_timeout(async () => {
+    try {
+      // No timeout passed through here: the outer race above already bounds
+      // this whole function, flush included, by one shared budget.
+      await flush_sovdev_logs();
 
-    if (otelSDK) {
-      console.log('🔄 Shutting down OpenTelemetry SDK...');
-      await otelSDK.shutdown();
-      console.log('✅ OpenTelemetry SDK shutdown complete');
-    }
+      if (otelSDK) {
+        diag_log('🔄 Shutting down OpenTelemetry SDK...');
+        await otelSDK.shutdown();
+        diag_log('✅ OpenTelemetry SDK shutdown complete');
+      }
 
-    if (globalTracerProvider) {
-      console.log('🔄 Shutting down TracerProvider...');
-      await globalTracerProvider.shutdown();
-      console.log('✅ TracerProvider shutdown complete');
-    }
+      if (globalTracerProvider) {
+        diag_log('🔄 Shutting down TracerProvider...');
+        await globalTracerProvider.shutdown();
+        diag_log('✅ TracerProvider shutdown complete');
+      }
 
-    if (globalMeterProvider) {
-      console.log('🔄 Shutting down MeterProvider...');
-      await globalMeterProvider.shutdown();
-      console.log('✅ MeterProvider shutdown complete');
+      if (globalMeterProvider) {
+        diag_log('🔄 Shutting down MeterProvider...');
+        await globalMeterProvider.shutdown();
+        diag_log('✅ MeterProvider shutdown complete');
+      }
+    } catch (error) {
+      console.warn('⚠️  OpenTelemetry shutdown failed:', error);
     }
-  } catch (error) {
-    console.warn('⚠️  OpenTelemetry shutdown failed:', error);
-  }
+  }, resolved_timeout_ms);
 }
 
 // =============================================================================

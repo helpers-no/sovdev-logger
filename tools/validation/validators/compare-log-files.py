@@ -52,6 +52,10 @@ EXCLUDED_FIELDS = {
     "acting_user",  # TypeScript-only feature (sovdev_set_context()) as of
                      # PLAN-service-principal-acting-user.md; not yet
                      # implemented in Python. Remove once Python has parity.
+    "schema_version",  # TypeScript-only field (SOVDEV_LOG_SCHEMA_VERSION) as
+                     # of PLAN-ship-safe-sovdev-logger-fixes-from-the-cli-
+                     # short-lived-proce.md; not yet implemented in Python.
+                     # Remove once Python has parity.
 }
 
 # Checked for presence only (non-empty iff exception_type is set) --

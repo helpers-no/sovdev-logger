@@ -15,3 +15,18 @@ export const SOVDEV_LOGLEVELS = {
 } as const;
 
 export type sovdev_log_level = (typeof SOVDEV_LOGLEVELS)[keyof typeof SOVDEV_LOGLEVELS];
+
+/**
+ * Severity ordering for the minimum-level filter (SOVDEV_LOG_LEVEL env var).
+ * Not the same as any transport's own numbering (Winston's or OTel's
+ * SeverityNumber) -- this one only has to be internally consistent to
+ * compare "is this call at or above the configured minimum."
+ */
+export const SOVDEV_LOGLEVEL_RANK: Record<sovdev_log_level, number> = {
+  [SOVDEV_LOGLEVELS.TRACE]: 0,
+  [SOVDEV_LOGLEVELS.DEBUG]: 1,
+  [SOVDEV_LOGLEVELS.INFO]: 2,
+  [SOVDEV_LOGLEVELS.WARN]: 3,
+  [SOVDEV_LOGLEVELS.ERROR]: 4,
+  [SOVDEV_LOGLEVELS.FATAL]: 5,
+};

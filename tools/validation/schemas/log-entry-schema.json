@@ -16,6 +16,7 @@
     "trace_id",
     "event_id"
   ],
+  "comment2": "schema_version is NOT required here even though the TypeScript library always writes it: this schema also validates Python's output (see validate-log-format.sh's own usage examples), and Python doesn't have the field yet -- same TypeScript-only situation as client_name/service_principal/acting_user in compare-log-files.py's EXCLUDED_FIELDS. Move it into required once Python has parity.",
   "comment": "session_id is optional in file logs - it's a resource attribute primarily used in OTLP export",
   "properties": {
     "timestamp": {
@@ -27,6 +28,11 @@
       "type": "string",
       "enum": ["trace", "debug", "info", "warn", "error", "fatal"],
       "description": "Log level (lowercase only)"
+    },
+    "schema_version": {
+      "type": "string",
+      "enum": ["1"],
+      "description": "Record shape version (SOVDEV_LOG_SCHEMA_VERSION in typescript/src/logger.ts). Bump this enum alongside any bump to that constant."
     },
     "message": {
       "type": "string",

@@ -2,10 +2,12 @@
 schema: urb-plan/1
 kind: plan
 ref: ship-safe-sovdev-logger-fixes-from-the-cli-short-lived-proce
-status: backlog
+status: active
 owner: sovdev-logger
 created: 2026-12-03
 work_items: [2455]
+investigation: cli-short-lived-process-findings-from-urb-ollacrm-crm-fields
+started: 2026-12-03
 ---
 
 # Ship safe sovdev-logger fixes from the CLI/short-lived-process findings
@@ -28,22 +30,24 @@ Ships the 5 code items and 9 doc items from bus #2455 that are additive or docs-
 
 `urb-agents-maintainer` (bus #2455), using `sovdev-logger` 1.0.2 in a compiled Bun CLI, found 19 real gaps against a kind of user the library hasn't had before: a command running ~0.1s thousands of times a day, stdout parsed by another program. 7 of the 19 are pure additions or bugfixes in diagnostic-only code; 9 are documentation gaps. None of these 16 change what the library writes to disk, over the wire, or does by default for an existing caller that doesn't opt in to the new surface.
 
-## Phase 1: Additive code (opt-in, default behavior unchanged)
+## Phase 1: Additive code (opt-in, default behavior unchanged) — DONE
 
 ### Tasks
 
-- [ ] 1.1 Quiet switch — new env var (e.g. `SOVDEV_LOG_QUIET` or an `sovdev_initialize()` option) that redirects the library's own `console.log`/`warn` diagnostic lines (session banner, settings box, flush/shutdown steps — not the structured records) to stderr or nowhere. Unset = today's behavior.
-- [ ] 1.2 `sovdev_flush(timeoutMs?)` / `sovdev_shutdown(timeoutMs?)` — optional parameter, falls back to the current `exportTimeoutMillis: 30000` / exporter default when omitted. Honor `OTEL_EXPORTER_OTLP_TIMEOUT` if set and no explicit parameter given.
-- [ ] 1.3 Metrics and logs exporters fall back to `OTEL_EXPORTER_OTLP_ENDPOINT` the same way the trace exporter already does, with the per-signal var still taking priority.
-- [ ] 1.4 `SOVDEV_LOG_LEVEL` minimum-level env var — filter before `create_log_entry()` builds anything, so a dropped call costs nothing. Unset = accept everything (today's behavior).
-- [ ] 1.5 Add a schema/version field to `structured_log_entry` (additive — existing readers ignore an unknown field).
+- [x] 1.1 Quiet switch — `SOVDEV_LOG_QUIET=true` gates every diagnostic `console.log` (session banner, settings box, flush/shutdown steps) via a new `diag_log()` helper. Real warnings/errors (`console.warn`/`console.error`) and the write_log() error-fallback print are never gated. Verified: 0 stdout lines with it set, record still written to file. ✓
+- [x] 1.2 `sovdev_flush(timeoutMs?)` / `sovdev_shutdown(timeoutMs?)` — added via `with_optional_timeout()`; omitted falls back to `OTEL_EXPORTER_OTLP_TIMEOUT` then to today's unbounded behavior. Verified: `sovdev_shutdown(300)` against a black-holed address returned in 301ms; `sovdev_shutdown()` with no argument against the same address ran past 35s uninterrupted (no regression to the default path). ✓
+- [x] 1.3 Metrics and logs exporters now fall back to `OTEL_EXPORTER_OTLP_ENDPOINT`, same shape as the existing trace fallback (no `/v1/<signal>` auto-append, consistent with how trace already reads it — see note below). Verified: all three signals report the generic endpoint when only it is set. ✓
+- [x] 1.4 `SOVDEV_LOG_LEVEL` minimum-level filter, checked in `should_log()` before `create_log_entry()` runs in all three public methods (`log`, `log_job_status`, `log_job_progress`). Unrecognized value warns once and is ignored (logs everything). Verified: `SOVDEV_LOG_LEVEL=warn` dropped debug/info, kept warn/error. ✓
+- [x] 1.5 `schema_version: "1"` added to `structured_log_entry` (constant `SOVDEV_LOG_SCHEMA_VERSION`) and to the OTLP attributes object separately (same two-list pattern the `client_name` miss warned about — not repeated here). Verified present in both file output and would be present in the OTLP path. Also updated the cross-language validation tooling this field touches: added `schema_version` to `log-entry-schema.json`'s `properties` (deliberately NOT `required` — Python doesn't have it yet, and this schema validates Python's output too), added it to `compare-log-files.py`'s `EXCLUDED_FIELDS` (TypeScript-only, same as `client_name`/`service_principal`/`acting_user`), and regenerated `python/src/field_names.py` via `tools/codegen/generate-field-constants.py` (which also fixed a pre-existing staleness: 3 unrelated fields were already missing from it). Verified: schema is valid JSON; a TS-style sample (with the field) and a Python-style sample (without it) both pass the updated `properties`/`required`/`additionalProperties:false` rules. ✓
+
+**Note on 1.3**: the generic var is read as a complete URL (as trace already does), not spec's "base + `/v1/<signal>`" convention — changing trace's existing interpretation would itself be a behavior change for a Phase-1-scoped "no behavior change" plan, so left as-is for consistency across all three signals; worth a separate decision later if the spec-correct behavior is wanted.
 
 ### Validation
 
 ```bash
 npm run build && npm run lint
 ```
-Manual check: run the sample-script pattern from #2451/#2453 with each new switch set and unset, confirm default-unset behavior is byte-for-byte what 1.0.2 does today.
+Both pass. Ran real scripts (not just the type-checker) against the built `dist/`, covering: default/unset (schema_version is the only addition, everything else identical), quiet mode, level filter, endpoint fallback, and both a capped and an uncapped shutdown timeout against an unreachable address.
 
 ## Phase 2: Documentation (9 items, no code change)
 
@@ -73,5 +77,9 @@ User (Terje) reviews the diff; docs build (`npm run build` in `website/`) stays 
 ## Files to Modify
 
 - `typescript/src/logger.ts` (1.1-1.5)
+- `typescript/src/logLevels.ts` (1.4 — `SOVDEV_LOGLEVEL_RANK`)
+- `tools/validation/schemas/log-entry-schema.json` (1.5 — `schema_version` property, not required)
+- `tools/validation/validators/compare-log-files.py` (1.5 — `schema_version` added to `EXCLUDED_FIELDS`)
+- `python/src/field_names.py` (1.5 — regenerated; also fixed pre-existing unrelated staleness)
 - `typescript/README.md` (2.1-2.2, 2.5-2.9)
 - A new or existing docs page for 2.3-2.4 if the README is already long enough to warrant splitting it out — AI's judgement call at implementation time, flag if splitting
