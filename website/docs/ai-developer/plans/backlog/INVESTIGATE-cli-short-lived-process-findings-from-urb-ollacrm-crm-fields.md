@@ -69,7 +69,7 @@ Cons: the two users who hit this today (`urb`, and implicitly `ollacrm`/`crm-fie
 - [x] Get the exact missing-function name for item 9 — answered, resolved not-a-bug (bus #2459)
 - [x] Phase 1 (pure additions, tier 2) shipped — see `PLAN-ship-safe-sovdev-logger-fixes-from-the-cli-short-lived-proce.md`
 - [x] Draft docs-only PR for the no-risk items (11-19) — Phase 2 of the ship-safe plan above shipped 9 of these
-- [x] Tier 3 (items 3 and 4) authorized and shipped 2026-12-03 — see `PLAN-no-endpoint-means-no-exporter.md` (active, Phase 3 docs/closeout in progress)
+- [x] Tier 3 (items 3 and 4) authorized and shipped 2026-12-03 — see `PLAN-no-endpoint-means-no-exporter.md` (completed)
 - [ ] Get Terje's priority call on tier 4 (the `trace`/`fatal` on-disk level-value work, items 5/6) — migration risk looks low per `ollacrm`'s answer above, but `crm-fields` hasn't weighed in and the shared dashboard caveat is still open
 - [ ] Scope item 7 as its own investigation once it's clear whether it's worth doing at all — `ollacrm`'s answer (bus #2459) suggests low urgency for them specifically, but doesn't settle whether it's worth doing
 
