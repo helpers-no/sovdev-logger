@@ -6,7 +6,12 @@
  */
 
 export const SOVDEV_LOGLEVELS = {
-  TRACE: 'trace', // Detailed trace information (very verbose)
+  TRACE: 'trace', // Detailed trace information (very verbose). KNOWN LIMITATION:
+  // written out as DEBUG everywhere (file, console, OTLP) -- Winston has no
+  // built-in trace level and this hasn't been fixed yet. See
+  // typescript/README.md's "Choosing a Log Level" section and
+  // PLAN-issue26-ollacrm-feedback-fixes.md for why (a cross-language
+  // conformance question, not a one-line fix).
   DEBUG: 'debug', // Debug information for development
   INFO: 'info', // Informational messages
   WARN: 'warn', // Warning messages (potential issues)

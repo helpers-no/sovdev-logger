@@ -332,6 +332,8 @@ Choose your path:
 
 If you're not sure whether a new call site should be `WARN` or `ERROR`: ask "does this need someone paged right now, or just visible if they go looking?" `WARN` for the latter, `ERROR` for the former.
 
+**⚠️ `TRACE` is not a distinct level on disk or in OTLP today — it is silently written out as `DEBUG`.** Winston (the underlying logger) has no built-in `trace` level, and this library hasn't added one. If you log at `TRACE`, every file/console entry and every exported OTLP record shows `"level":"debug"` / `severityNumber: DEBUG` — there is no way to query for TRACE calls specifically, and no warning is printed when this happens. Use `TRACE` only where "distinguishable from DEBUG" doesn't matter to you yet; a fix is tracked (cross-language, since this library's Python implementation has the same gap) but not yet scheduled. `FATAL` had the identical problem until 2026-12-04 — it's now fixed and written out as its own real level everywhere, distinct from `ERROR`.
+
 ---
 
 ## Common Logging Patterns

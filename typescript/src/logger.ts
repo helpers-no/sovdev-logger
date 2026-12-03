@@ -496,7 +496,7 @@ function createTransports(serviceName?: string): winston.transport[] {
     transports.push(
       new open_telemetry_winston_transport({
         serviceName: serviceName,
-        level: 'silly', // Include all levels
+        level: 'debug', // Include all levels actually used (see sovdev_winston_levels)
       })
     );
     diag_log('📡 OpenTelemetry Winston transport configured');
@@ -504,6 +504,22 @@ function createTransports(serviceName?: string): winston.transport[] {
 
   return transports;
 }
+
+/**
+ * Custom Winston levels, needed because Winston's built-in npm level set has
+ * no `fatal` level at all -- without this, `fatal` had nowhere to go and
+ * collapsed into `error` everywhere (the on-disk "level" field, the OTLP
+ * severityText/severityNumber, all of it), indistinguishable from a plain
+ * error call. Winston's convention is LOWER number = MORE severe. `trace`
+ * is deliberately not listed here: it still collapses into `debug` (see
+ * `map_to_winston_level()`) -- fixing that one needs a cross-language
+ * decision this fix doesn't make; see `PLAN-issue26-ollacrm-feedback-fixes.md`.
+ */
+const sovdev_winston_levels = {
+  levels: { fatal: 0, error: 1, warn: 2, info: 3, debug: 4 },
+  colors: { fatal: 'red bold', error: 'red', warn: 'yellow', info: 'green', debug: 'blue' },
+};
+winston.addColors(sovdev_winston_levels.colors);
 
 /**
  * Winston logger configuration for structured output
@@ -516,7 +532,8 @@ let baseLogger: winston.Logger;
  */
 function initializeWinstonLogger(serviceName: string): void {
   baseLogger = winston.createLogger({
-    level: 'silly', // Include all levels (silly = trace)
+    levels: sovdev_winston_levels.levels,
+    level: 'debug', // Least severe level actually used (trace collapses into debug)
     transports: createTransports(serviceName),
     exitOnError: false, // Don't exit on handled exceptions
   });
@@ -795,7 +812,7 @@ class internal_sovdev_logger {
       case 'error':
         return 'error';
       case 'fatal':
-        return 'error'; // Winston doesn't have fatal, map to error
+        return 'fatal'; // Real level now (see sovdev_winston_levels) -- was 'error' until 2026-12-04
       default:
         return 'info';
     }

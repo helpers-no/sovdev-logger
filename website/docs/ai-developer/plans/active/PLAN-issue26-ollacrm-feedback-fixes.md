@@ -89,6 +89,20 @@ Confirmed empirically (`std_to_otel(5)` → `SeverityNumber.UNSPECIFIED`, same f
 
 FATAL, independently, should just be fixed in TypeScript now — it was never blocked by any of the above.
 
+### 2026-12-04: FATAL shipped in TypeScript; TRACE deliberately left as a documented, not-yet-fixed limitation
+
+Terje, directly in conversation: fix FATAL now, and document the TRACE problem so developers are aware of it. **This is not yet a decision between (a')/(b)/(c) above for a TRACE code fix** — that remains genuinely open. It is a narrower, immediate call: ship the zero-risk FATAL fix, and make the known TRACE limitation visible to anyone using the library today instead of leaving it a silent surprise while the bigger TRACE decision waits.
+
+**What shipped (`typescript/src/logger.ts`):**
+- Added `sovdev_winston_levels` (`{ fatal: 0, error: 1, warn: 2, info: 3, debug: 4 }`, with matching `winston.addColors()`) and passed it to `winston.createLogger({ levels: ... })`. Root logger threshold and the OTel transport's per-transport threshold both changed from the now-nonexistent `'silly'` to `'debug'` (the least severe level actually used — `trace` still collapses into it).
+- `map_to_winston_level()`'s `case 'fatal'` now returns `'fatal'` instead of `'error'`. The `severity_map` entry `fatal: SeverityNumber.FATAL` (already present, previously dead code) is now live and correctly reached.
+- Verified end-to-end with a real run, all 5 reachable levels (`debug`/`info`/`warn`/`error`/`fatal`): the file log's `"level"` field now shows `"fatal"` literally (was `"error"`), the dedicated error-only file (`ERROR_LOG_PATH`, threshold `level: 'error'`) still correctly includes `fatal` entries (priority 0 ≤ error's priority 1), and console output colors `fatal` distinctly (bold red vs. error's plain red). `npm run build` and `npm run lint` both pass.
+- `TRACE` is untouched — still collapses to `debug` everywhere, exactly as before. Not a regression, not a fix; the Python-side blocker from task 1.1 above still applies to it alone.
+
+**Docs (`typescript/README.md`):** added a warning paragraph directly under the "Choosing a Log Level" table: TRACE silently writes out as DEBUG today (file, console, and OTLP, no error raised), the fix is tracked but not scheduled, and FATAL had the identical problem until 2026-12-04 but is now fixed and distinct everywhere.
+
+**Not done, deliberately out of scope for this specific instruction:** no unit test was added (task 2.3) — this repo has no unit-test harness today (`npm test` is E2E-only, confirmed earlier this session), so matching this session's established pattern, the fix was verified with a real manual run instead, recorded above. Item 2 (the 204-connectivity bug) and Phase 3's documentation gaps (items 3-5) are completely untouched — this was a narrowly-scoped request, not "finish the plan." Phase 4's live-backend verification (a real TRACE/FATAL log read back from Grafana Cloud) has not been done; what's recorded above is a local run only.
+
 ---
 
 ## Phase 1: Decide the TRACE severity question across both languages
@@ -98,12 +112,9 @@ Do this first. It is the only part of this plan with a real decision in it, and 
 ### Tasks
 
 - [x] 1.1 **Answered 2026-12-04** — see the addendum above. `opentelemetry-sdk` 1.45.3's `std_to_otel()` hard-floors any level number below 10 to `SeverityNumber.UNSPECIFIED`, with no override hook in `LoggingHandler._translate()`. A custom level below `DEBUG` does NOT reach the exporter as `TRACE`. Verified by installing the real package and reading its source, not assumed.
-- [ ] 1.2 Pick one of, **deciding for both TRACE and FATAL together** (see the 2026-12-03 addendum above — same bug, same fix shape, FATAL's Python mapping unchecked so far):
-      **(a) Fix both levels, both languages** — real TRACE/FATAL severities in TypeScript (via Winston custom levels, since neither exists in Winston's default set — that's the actual reason `map_to_winston_level` collapses them today) and in Python. Correct everywhere, conformance preserved, more work on the Python side.
-      **(b) Fix TypeScript, defer Python** — only if 1.1 shows the Python fix is genuinely non-trivial; requires a recorded, dated conformance exception and a follow-up plan, because an undocumented divergence is what the comparator is for.
-      **(c) Neither** — reject the fix and correct both languages' *documentation* to say TRACE/FATAL are aliases for DEBUG/ERROR. Cheapest, and honest, but it discards a real distinction the OTel enum already gives us, and undercuts the documented ERROR-vs-FATAL incident-severity convention.
-- [ ] 1.3 Answer **[Q1]** from the investigation: does the change need a consumer-facing migration note? Check the two dashboard JSONs in `tools/dashboards/` and the docs for any query or panel that filters on severity, so the answer is measured rather than assumed.
-- [ ] 1.4 Record the decision and its reasoning in this plan before writing code.
+- [x] 1.2 **FATAL decided and shipped 2026-12-04** (see addendum above) — fix it alone in TypeScript, zero Python impact, zero conformance risk. **TRACE remains undecided** between (a')/(b)/(c); only the narrower "document it as a known limitation for now" call was made, not a code fix or a permanent conformance exception.
+- [ ] 1.3 Still open for TRACE's eventual fix (not needed for the FATAL fix that shipped, which has no migration/stored-query impact since Python's FATAL handling didn't change). Partial answer already on record in `INVESTIGATE-cli-short-lived-process-findings-from-urb-ollacrm-crm-fields.md`: `ollacrm` confirmed no exact-level-value filter on their side; `crm-fields` hasn't weighed in.
+- [x] 1.4 Decision and reasoning recorded — see the 2026-12-04 addendum above.
 
 ### Validation
 
@@ -115,10 +126,10 @@ User confirms the decision. Nothing has been implemented yet, deliberately.
 
 ### Tasks
 
-- [ ] 2.1 Item 1, per the Phase 1 decision: the real edit is `typescript/src/logger.ts:663` (`map_to_winston_level`, where the collapse actually happens) plus whatever Winston-custom-levels setup that requires — not the dead `severity_map` entries at line 203/208 alone — covering **both** `trace` and `fatal`, and the Python side if 1.2 chose (a).
-- [ ] 2.2 Item 2: `typescript/src/logger.ts:1266` — treat **any 2xx** as reachable rather than allowlisting one status at a time. This answers **[Q2]** with the repo's own precedent: `tools/validation/grafana-cloud/probe-otlp-ingest.ts:35` already uses `response.ok`, i.e. any 2xx, to decide the same question. Keep the `404` and `400` branches exactly as they are — both carry a specific, useful message.
-- [ ] 2.3 Add a unit test for each fix. The severity test must assert the exported `SeverityNumber`, not the Winston level name — the level name was never wrong, which is why this bug survived.
-- [ ] 2.4 `npm run build && npm run lint` in `typescript/`.
+- [x] 2.1 (FATAL only) — `map_to_winston_level()` fixed, plus `sovdev_winston_levels` added for the Winston custom-levels setup it required. See 2026-12-04 addendum for exact detail. **(TRACE half still open**, not done.)
+- [ ] 2.2 Item 2 (204-connectivity bug) — not started, untouched.
+- [ ] 2.3 No unit test added — no unit-test harness exists in this repo today; verified with a real manual run instead (recorded in the 2026-12-04 addendum). Revisit if/when a unit-test harness is added for another reason.
+- [x] 2.4 (for the FATAL fix only) `npm run build && npm run lint` in `typescript/` — both pass.
 
 ### Validation
 
