@@ -2,12 +2,13 @@
 schema: urb-plan/1
 kind: plan
 ref: ship-safe-sovdev-logger-fixes-from-the-cli-short-lived-proce
-status: active
+status: completed
 owner: sovdev-logger
 created: 2026-12-03
 work_items: [2455]
 investigation: cli-short-lived-process-findings-from-urb-ollacrm-crm-fields
 started: 2026-12-03
+completed: 2026-12-03
 ---
 
 # Ship safe sovdev-logger fixes from the CLI/short-lived-process findings
@@ -49,30 +50,32 @@ npm run build && npm run lint
 ```
 Both pass. Ran real scripts (not just the type-checker) against the built `dist/`, covering: default/unset (schema_version is the only addition, everything else identical), quiet mode, level filter, endpoint fallback, and both a capped and an uncapped shutdown timeout against an unreachable address.
 
-## Phase 2: Documentation (9 items, no code change)
+## Phase 2: Documentation (9 items, no code change) — DONE
 
 ### Tasks
 
-- [ ] 2.1 Fix API reference: replace `sovdevInitialize`/`sovdevLog`/`sovdevFlush`/`sovdevShutdown` headings with the real exported names (`sovdev_initialize` etc.)
-- [ ] 2.2 Add a "short-lived programs / CLI tools" section: the real costs (flush ~16-18ms reachable, up to ~30s unreachable without 1.2's timeout), and that stdout carries the library's own diagnostic lines until 1.1 ships.
-- [ ] 2.3 Document what happens when the collector can't be reached (doesn't block/fail per-call; flush/shutdown can take up to the configured timeout).
-- [ ] 2.4 One table of every config variable: name, default, effect, which are required for anything to be sent.
-- [ ] 2.5 Document that file output (`./logs/dev.log`, `./logs/error.log`) is on by default and is for local testing; a deployed service sets `LOG_TO_FILE=false`. (Complements, doesn't duplicate, `PLAN-issue26-ollacrm-feedback-fixes.md` Phase 3.1, which puts the same fact in the onboarding guide for first-contact readers — this is the README/reference-side copy.)
-- [ ] 2.6 State up front (not just in a type comment) that `error`/`fatal` are meant to open an incident, and why — so a new call site picks `warn` vs `error` correctly from the start. (Same cross-reference as 2.5 — `PLAN-issue26-ollacrm-feedback-fixes.md` Phase 3.1 covers the onboarding-guide placement; this is the README placement.)
-- [ ] 2.7 One sentence: there is no runtime level filter today (cross-reference 1.4 once it ships, then remove this line).
-- [ ] 2.8 State supported runtimes: Node ≥22 per `engines`; plain logging calls (not automatic instrumentation) confirmed working under Bun / `bun build --compile` on macOS arm64, unverified elsewhere.
-- [ ] 2.9 Add a warning on `sovdev_log()`'s reference entry: `input_json`/`response_json` are serialized as passed (not redacted) and an exception's stack trace can contain local file paths — don't pass secrets or raw request bodies through them.
+- [x] 2.1 Fix API reference: `### sovdevInitialize`/`sovdevLog`/`sovdevLogJobStatus`/`sovdevLogJobProgress`/`sovdevFlush`/`sovdevShutdown` headings replaced with the real exported names. `sovdev_flush`/`sovdev_shutdown`'s signatures and parameter docs also updated to show the `timeoutMs` argument 1.2 added (the reference was stale otherwise, not just misnamed). ✓
+- [x] 2.2 Added "Short-Lived Programs / CLI Tools" section (before API Reference): flush/shutdown cost (~16-18ms reachable, up to ~30s unreachable, how to bound it with 1.2's `timeoutMs`), a down collector never fails `sovdev_log()` itself, and the `SOVDEV_LOG_QUIET` switch from 1.1 for stdout-parsing consumers. ✓
+- [x] 2.3 Covered in the same new section (point 2: "A down collector never fails your call" — doesn't block/fail per-call, the wait only shows up at flush/shutdown, bounded by the configured/explicit timeout). ✓
+- [x] 2.4 Added "Configuration Reference" table under `## Configuration`: every env var `logger.ts` reads (verified by grep, not assumed), its default, its effect, and whether it's required for OTLP export — including 1.1/1.2/1.4/1.5's new vars (`SOVDEV_LOG_QUIET`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `SOVDEV_LOG_LEVEL`). ✓
+- [x] 2.5 Scenario 1 section rewritten: file output on by default is now stated as being for local development, with an explicit "set `LOG_TO_FILE=false` in any deployed environment" callout (previously implied, not said), plus corrected the example's default path (was `./logs/app.log`, actual default is `./logs/dev.log`). Complements, doesn't duplicate, `PLAN-issue26-ollacrm-feedback-fixes.md` Phase 3.1's onboarding-guide copy. ✓
+- [x] 2.6 Added a new "Choosing a Log Level" section (before Common Logging Patterns) stating up front that `ERROR`/`FATAL` open a ServiceNow incident, with a table and a one-line heuristic for picking `WARN` vs `ERROR`; cross-referenced from `sovdev_log()`'s `level` parameter doc and from the Next Steps table. Same cross-reference to `PLAN-issue26-ollacrm-feedback-fixes.md` Phase 3.1 as 2.5. ✓
+- [x] 2.7 Not a separate line — `SOVDEV_LOG_LEVEL` is documented in the new Configuration Reference table (2.4) as part of shipping 1.4, since adding a line saying "no filter exists" would already be false by the time this phase landed (1.4 shipped in the same plan, Phase 1). ✓
+- [x] 2.8 Added "Supported Runtimes" section (before Compliance): Node ≥22 per `engines`; Bun / `bun build --compile` on macOS arm64 confirmed for manual logging calls only (not auto-instrumentation), per a real compiled-CLI consumer; unverified elsewhere — cross-references `ollacrm`'s bus #2459 answer (no auto-instrumentation reliance, never diffed with/without). ✓
+- [x] 2.9 Added a warning directly under `sovdev_log()`'s parameter list: `inputJSON`/`responseJSON` serialized exactly as passed (no redaction), exception stack traces can contain local file paths — don't pass secrets/tokens/raw bodies through either. ✓
+
+All 9 items landed in `typescript/README.md` only — confirmed canonical, self-contained placement per `INVESTIGATE-readme-vs-docusaurus-policy.md` (README has an audience, npm, Docusaurus can't reach); no Docusaurus page needed splitting out, so the "new docs page" fallback wasn't used.
 
 ### Validation
 
-User (Terje) reviews the diff; docs build (`npm run build` in `website/`) stays green.
+Every new/changed anchor link (`#choosing-a-log-level`, `#short-lived-programs--cli-tools`, `#configuration-reference`, `#scenario-1-local-development-console--file-only`) verified against the real GitHub slugger (`website/node_modules/github-slugger`), not assumed. Every env var in the new table verified against `logger.ts` by `grep -n "process\.env\."`, not restated from memory. `npx tsc --noEmit` / `npm run lint` re-run clean after the README edits (no code touched, but confirmed anyway). Still pending: User (Terje) reviews the diff.
 
 ## Acceptance Criteria
 
-- [ ] All 5 Phase 1 items ship with their default-unset behavior unchanged from 1.0.2 (verified, not assumed)
-- [ ] All 9 Phase 2 doc items land
-- [ ] Nothing in this plan touches the items left in the investigation (trace/fatal-on-disk — now tracked in `PLAN-issue26-ollacrm-feedback-fixes.md`, not here; no-endpoint-means-no-exporter; lighter import; the still-open "missing function" question) — those stay gated on `ollacrm`/`crm-fields` coordination, or on that other plan
-- [ ] `npm run build`, `npm run lint`, `npm test` all pass
+- [x] All 5 Phase 1 items ship with their default-unset behavior unchanged from 1.0.2 (verified, not assumed — see each task's verification note)
+- [x] All 9 Phase 2 doc items land
+- [x] Nothing in this plan touches the items left in the investigation (trace/fatal-on-disk — now tracked in `PLAN-issue26-ollacrm-feedback-fixes.md`, not here; no-endpoint-means-no-exporter; lighter import; the "missing function" question — now answered and resolved as not-a-bug, see the investigation doc) — those stay gated on `ollacrm`/`crm-fields` coordination, or on that other plan
+- [x] `npm run build`, `npm run lint` pass (re-verified after every edit round). `npm test` is `package.json`'s only test script, and it runs the `test/e2e/company-lookup` E2E suite directly — it **could not be run** in this environment (needs a devcontainer and real OTLP backend credentials, neither available here); not claimed as passing. **Separate discovery, out of this plan's scope, flagged not fixed**: the README's own "Testing (for Contributors)" section documents `npm run test:unit`/`test:integration`/`test:e2e`/`test:all` — none of these four scripts exist in `package.json` (confirmed: only `test`, `build`, `lint`, `lint:fix`, `dev`, `clean` do). That section is stale independent of anything in this plan; worth its own small fix, not bundled in here.
 
 ## Files to Modify
 
@@ -81,5 +84,8 @@ User (Terje) reviews the diff; docs build (`npm run build` in `website/`) stays 
 - `tools/validation/schemas/log-entry-schema.json` (1.5 — `schema_version` property, not required)
 - `tools/validation/validators/compare-log-files.py` (1.5 — `schema_version` added to `EXCLUDED_FIELDS`)
 - `python/src/field_names.py` (1.5 — regenerated; also fixed pre-existing unrelated staleness)
-- `typescript/README.md` (2.1-2.2, 2.5-2.9)
-- A new or existing docs page for 2.3-2.4 if the README is already long enough to warrant splitting it out — AI's judgement call at implementation time, flag if splitting
+- `typescript/README.md` (2.1-2.9 — all nine landed here; no split-out page was needed, confirmed against `INVESTIGATE-readme-vs-docusaurus-policy.md`'s canonical-README rule)
+
+## How it ended
+
+completed

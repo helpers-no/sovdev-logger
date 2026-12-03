@@ -306,6 +306,7 @@ Choose your path:
 | Goal | Next Section |
 |------|-------------|
 | 📖 Just logging to console/file? | You're done! Keep using `sovdev_log()` |
+| ⚠️ Not sure WARN vs ERROR vs FATAL? | [Choosing a Log Level](#choosing-a-log-level) |
 | ☁️ Send to Azure Monitor? | [Configuration for Azure](#configuration-for-azure) |
 | 📊 Send to Grafana/Loki/Tempo? | [Configuration](#configuration) |
 | 🔄 Processing batches/jobs? | [Batch Job Pattern](#batch-job-pattern) |
@@ -313,6 +314,23 @@ Choose your path:
 | 👥 Multiple clients calling your API? | [Setting Request-Scoped Context](#setting-request-scoped-context-client_name-for-multi-client-apis) |
 | 🔐 API queries a database, or acts on behalf of an end-user? | [Setting service_principal and acting_user](#setting-service_principal-and-acting_user-for-database-backed-apis) |
 | 🤔 Understand how it works? | [How It Works](#how-it-works) |
+
+---
+
+## Choosing a Log Level
+
+**`ERROR` and `FATAL` open a ServiceNow incident — someone's pager goes off.** Pick the level with that in mind, not just "how bad does this feel":
+
+| Level | Meaning | Opens an incident? |
+|-------|---------|---------------------|
+| `TRACE` | Very verbose, step-by-step detail | No |
+| `DEBUG` | Development-time detail | No |
+| `INFO` | Normal operation | No |
+| `WARN` | Something recoverable, or expected-but-worth-noting (a retry succeeded, a fallback was used) | No |
+| `ERROR` | An operation failed and needs a human to look at it | **Yes** |
+| `FATAL` | The failure threatens the whole service, not just one operation | **Yes** |
+
+If you're not sure whether a new call site should be `WARN` or `ERROR`: ask "does this need someone paged right now, or just visible if they go looking?" `WARN` for the latter, `ERROR` for the former.
 
 ---
 
@@ -669,12 +687,30 @@ sovdev_log(INFO, FUNCTIONNAME, msg, PEER_SERVICES.BRREG, input, output);
 
 ---
 
+## Short-Lived Programs / CLI Tools
+
+Everything above assumes a server-like process that keeps running. A command that runs for a fraction of a second, thousands of times a day — a CLI tool, a cron job, a Lambda-style function — behaves the same way underneath, but three things are worth knowing up front:
+
+**1. Flush/shutdown cost.** `sovdev_shutdown()` always flushes before it exits. Against a reachable collector this typically takes ~16-18ms. Against an unreachable one, it can take up to the configured exporter timeout — **~30 seconds by default** — unless you bound it:
+
+```typescript
+await sovdev_shutdown(300); // give up after 300ms instead of waiting up to ~30s
+```
+
+Omit the argument to keep the old unbounded behavior (see `sovdev_shutdown()` / `sovdev_flush()` in [API Reference](#api-reference) below, and `OTEL_EXPORTER_OTLP_TIMEOUT` in [Configuration Reference](#configuration-reference)).
+
+**2. A down collector never fails your call.** `sovdev_log()` itself never blocks or throws because the OTLP collector is unreachable — it writes to an in-memory batch and returns immediately. The wait only shows up later, when `sovdev_flush()`/`sovdev_shutdown()` forces that batch out. Console output and file logging (if enabled) are unaffected either way — this is true whether or not an endpoint is configured at all.
+
+**3. Diagnostic stdout.** By default the library prints its own diagnostic lines to stdout (startup banner, settings summary, flush/shutdown progress) — fine for a human watching a terminal, not fine if another program parses your command's stdout as data. Set `SOVDEV_LOG_QUIET=true` to silence all of it. Real warnings/errors (`console.warn`/`console.error`) and the one line printed if a log entry fails to reach every transport are never silenced by this switch.
+
+---
+
 ## API Reference
 
 **API Naming Convention:**
 TypeScript uses **snake_case** function names (`sovdev_log`, `sovdev_initialize`, `create_peer_services`) for consistency with Python implementation and the specification. All field names are **snake_case** across all languages (`service_name`, `function_name`, `trace_id`, `peer_service`).
 
-### sovdevInitialize
+### sovdev_initialize
 
 ```typescript
 sovdev_initialize(
@@ -729,7 +765,7 @@ sovdev_initialize(
 
 ---
 
-### sovdevLog
+### sovdev_log
 
 ```typescript
 sovdev_log(
@@ -747,7 +783,7 @@ General purpose logging function that captures complete operation context.
 
 **Parameters:**
 
-- **`level`** - Log severity from `SOVDEV_LOGLEVELS` (DEBUG, INFO, WARN, ERROR, FATAL)
+- **`level`** - Log severity from `SOVDEV_LOGLEVELS` (TRACE, DEBUG, INFO, WARN, ERROR, FATAL). **`ERROR` and `FATAL` open a ServiceNow incident** — someone gets paged. Use them only for something that needs a human to act; use `WARN` for anything recoverable or expected-but-noteworthy (see [Choosing a Log Level](#choosing-a-log-level)).
 - **`functionName`** - Name of the function/operation being logged
   - **Best practice**: Use `const FUNCTIONNAME = 'functionName'`
 - **`message`** - Human-readable description of what happened
@@ -760,6 +796,8 @@ General purpose logging function that captures complete operation context.
 - **`exceptionObject`** (optional) - Error or exception object if operation failed
 
 `trace_id`/`span_id` are never passed manually — they're auto-generated per log entry, or auto-inherited from an active span (see [Linking Multiple Operations with a Span](#linking-multiple-operations-with-a-span)) if one is running.
+
+**⚠️ `inputJSON` and `responseJSON` are serialized exactly as passed — nothing in them is redacted.** An `exceptionObject`'s stack trace is also written out (up to 350 characters) and can contain local file paths. Don't pass secrets, tokens, full request/response bodies, or raw credentials through either parameter — if a value needs to be logged, pass an already-redacted or pseudonymous form of it yourself.
 
 **Example:**
 
@@ -780,7 +818,7 @@ sovdev_log(
 
 ---
 
-### sovdevLogJobStatus
+### sovdev_log_job_status
 
 ```typescript
 sovdev_log_job_status(
@@ -830,7 +868,7 @@ sovdev_log_job_status(
 
 ---
 
-### sovdevLogJobProgress
+### sovdev_log_job_progress
 
 ```typescript
 sovdev_log_job_progress(
@@ -874,13 +912,16 @@ for (let i = 0; i < users.length; i++) {
 
 ---
 
-### sovdevFlush
+### sovdev_flush
 
 ```typescript
-async sovdev_flush(): Promise<void>
+async sovdev_flush(timeoutMs?: number): Promise<void>
 ```
 
 Force-export any buffered logs, metrics, and traces to the OTLP collector right now.
+
+**Parameters:**
+- **`timeoutMs`** (optional) — bound this call by this many milliseconds; on timeout the call simply returns and whatever hadn't flushed yet keeps trying in the background. Omit it to keep the old unbounded behavior (falls back to `OTEL_EXPORTER_OTLP_TIMEOUT` if that's set, else waits on each exporter's own internal timeout). Useful for a short-lived process (e.g. a CLI command) that can't afford to wait the full ~30s an unreachable collector can otherwise take — see [Short-Lived Programs / CLI Tools](#short-lived-programs--cli-tools).
 
 **Safe to call any number of times, at any point in a process's life — this does not shut anything down.** Use it in a long-running server whenever you want telemetry out sooner than the normal batch interval (e.g. defensively after logging something important). For the true end of a process, use `sovdev_shutdown()` instead — see below.
 
@@ -888,13 +929,16 @@ Force-export any buffered logs, metrics, and traces to the OTLP collector right 
 
 ---
 
-### sovdevShutdown
+### sovdev_shutdown
 
 ```typescript
-async sovdev_shutdown(): Promise<void>
+async sovdev_shutdown(timeoutMs?: number): Promise<void>
 ```
 
 Force-flush, then permanently shut down the OTel SDK and every provider. **Call this exactly once — the last thing before your process exits.** After this call, logging/metrics/tracing stop working for the rest of the process's life.
+
+**Parameters:**
+- **`timeoutMs`** (optional) — bounds the whole call (the flush it does first, plus its own shutdown steps) by this many milliseconds; same fallback to `OTEL_EXPORTER_OTLP_TIMEOUT` as `sovdev_flush()`'s argument, and the same "simply returns on timeout" behavior — nothing in the background is cancelled, it's abandoned. Omit it to keep today's behavior unchanged.
 
 **Why This Is Critical:**
 
@@ -1071,6 +1115,31 @@ Each signal type has different structure and backend routing requirements. This 
 
 ## Configuration
 
+### Configuration Reference
+
+Every environment variable the library reads, what it defaults to, and whether it's required for OTLP export to happen at all. None of these are required for console/file logging, which work with zero configuration.
+
+| Variable | Default | Effect | Required for OTLP export? |
+|----------|---------|--------|----------------------------|
+| `OTEL_SERVICE_NAME` | — | Checked by `sovdev_validate_config()` only, as a sanity check against what you passed to `sovdev_initialize()` — the logger itself takes the service name as a function argument, not from this var | No (informational only) |
+| `SERVICE_VERSION` | `npm_package_version`, then `package.json`'s version, then `"unknown"` | `service_version` on every log entry, if `sovdev_initialize()`'s own version argument is omitted | No |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | Generic fallback endpoint for **all three signals** (logs/metrics/traces) when the signal-specific variable below isn't set | No — fallback only |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | `http://localhost:4318/v1/logs` | Logs exporter target | **Yes**, to send logs anywhere but `localhost:4318` |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://localhost:4318/v1/metrics` | Metrics exporter target | **Yes**, to send metrics anywhere but `localhost:4318` |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://localhost:4318/v1/traces` | Traces exporter target | **Yes**, to send traces anywhere but `localhost:4318` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | Comma-separated `key=value` headers sent with every OTLP request (e.g. `Host`, `Authorization`) | Backend-specific — required whenever your collector needs auth or host-based routing |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | — | Checked by `sovdev_validate_config()`'s warnings only (recommends `http/protobuf`) — the library always speaks HTTP regardless of this variable | No |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | unset (no bound added) | Fallback timeout in ms for `sovdev_flush()`/`sovdev_shutdown()` when neither call passes its own `timeoutMs` argument | No |
+| `SOVDEV_LOG_QUIET` | `false` | `true` silences the library's own diagnostic lines (startup banner, flush/shutdown progress). Never affects `console.warn`/`console.error`, or the one fallback print for an entry that failed to reach any transport | No |
+| `SOVDEV_LOG_LEVEL` | unset (logs everything) | Minimum level to log: `trace`\|`debug`\|`info`\|`warn`\|`error`\|`fatal`. An unrecognized value warns once and is ignored (logs everything) | No |
+| `LOG_TO_CONSOLE` | enabled unless an OTLP logs endpoint is configured | Winston console transport (colored/human-readable in development, JSON in production) | No |
+| `LOG_TO_FILE` | `true` (enabled) | Winston file transports — see `LOG_FILE_PATH`/`ERROR_LOG_PATH`. **Set `false` in any deployed environment** — see [Scenario 1](#scenario-1-local-development-console--file-only) | No |
+| `LOG_FILE_PATH` | `./logs/dev.log` | Path for the main structured-JSON log file | No |
+| `ERROR_LOG_PATH` | `./logs/error.log` | Path for the error-only (`level: error`) log file | No |
+| `NODE_ENV` | — | `"production"` switches console output to plain JSON (no colors); any other value is treated as development | No |
+
+---
+
 **A note on `OTEL_EXPORTER_OTLP_HEADERS` before you start:** it uses the standard OpenTelemetry format — comma-separated `key=value` pairs (e.g. `Host=otel.localhost` or `Authorization=Basic <token>`), **not JSON**. This is read natively by the underlying OpenTelemetry SDK, independent of anything sovdev-logger does. **Quote the value in your `.env` file whenever it contains a space** (any Basic/Bearer auth header does) — an unquoted value with a space gets truncated by shell word-splitting when loaded via `source` or similar, silently dropping the token and causing a `401` with no obvious cause. Every example below already shows the correct quoting.
 
 ### Scenario 1: Local Development (Console + File Only)
@@ -1083,15 +1152,17 @@ npm install sovdev-logger
 
 The library will:
 - ✅ Log to console (colored, human-readable)
-- ✅ Log to files (JSON, structured in `./logs/`)
+- ✅ Log to files (JSON, structured — `./logs/dev.log` and `./logs/error.log` by default)
 - ❌ Not send to OTLP (Grafana/Loki) yet
 
-**Optional**: Enable file logging explicitly:
+**File logging is ON by default — this is for local development, not production.** It exists so you can see structured output on your laptop without standing up a collector. **A deployed service should set `LOG_TO_FILE=false`** — otherwise it's writing JSON files to the container/VM's local disk that nothing reads and nothing rotates.
+
+**Optional**: customize the paths, or turn file logging off:
 
 ```bash
-LOG_TO_FILE=true
-LOG_FILE_PATH=./logs/app.log        # Optional: custom path
-ERROR_LOG_PATH=./logs/error.log     # Optional: custom error path
+LOG_TO_FILE=false                   # Set false in any deployed environment
+LOG_FILE_PATH=./logs/app.log        # Optional: custom path (default: ./logs/dev.log)
+ERROR_LOG_PATH=./logs/error.log     # Optional: custom error path (this is already the default)
 ```
 
 ---
@@ -1384,6 +1455,13 @@ Look for OpenTelemetry initialization messages:
 ```
 
 If you see errors during init, the OTLP endpoint is likely unreachable.
+
+---
+
+## Supported Runtimes
+
+- **Node.js ≥22** — per this package's `engines` field; this is the only runtime the test suite runs against.
+- **Bun**, including a `bun build --compile` standalone binary — plain logging calls (`sovdev_log`, `sovdev_log_job_status`, `sovdev_log_job_progress`, `sovdev_flush`, `sovdev_shutdown`) are confirmed working under Bun on macOS arm64, reported by a real compiled-CLI consumer. This is **not automatic OpenTelemetry instrumentation** (HTTP/DB/etc. auto-spans) — only this library's own manual calls were confirmed. Unverified on other OS/architecture combinations, and unverified for auto-instrumentation under Bun specifically.
 
 ---
 
