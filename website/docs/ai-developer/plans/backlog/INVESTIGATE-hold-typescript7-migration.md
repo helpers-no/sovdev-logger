@@ -1,3 +1,11 @@
+---
+schema: urb-plan/1
+kind: investigation
+ref: hold-typescript7-migration
+status: backlog
+owner: sovdev-logger
+---
+
 # Investigate: Migrating to TypeScript 7
 
 Whether and how to move this repo's 5 `package.json` files off `typescript@^5.7.2`/`~6.0.3` and onto `7.0.2`, given a confirmed regression that breaks ambient Node global type resolution.
@@ -6,7 +14,7 @@ Whether and how to move this repo's 5 `package.json` files off `typescript@^5.7.
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
 
-## Status: Backlog — [Q1]–[Q5] answered 2026-07-14; recommendation is now **wait**, not migrate
+*Status note:* [Q1]–[Q5] answered 2026-07-14; recommendation is now **wait**, not migrate
 
 **Goal**: Determine whether TypeScript 7.0.2 can be adopted safely across this repo, what would need to change first, and in what order — spun off from [`INVESTIGATE-hold-dependency-upgrade-sweep.md`](INVESTIGATE-hold-dependency-upgrade-sweep.md)'s own [Q5], which found the naive bump-and-watch approach doesn't work here.
 

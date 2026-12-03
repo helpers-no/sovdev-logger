@@ -1,3 +1,11 @@
+---
+schema: urb-plan/1
+kind: investigation
+ref: hold-eslint9-migration
+status: backlog
+owner: sovdev-logger
+---
+
 # Investigate: Migrating ESLint and `@typescript-eslint` past their current majors
 
 Whether to bump `eslint` (8→10) and `@typescript-eslint/parser`+`eslint-plugin` (7→8) in `typescript/`, given ESLint 9's mandatory flat-config migration — and a real finding that the two upgrades are less coupled than the open Dependabot PRs assume.
@@ -5,8 +13,6 @@ Whether to bump `eslint` (8→10) and `@typescript-eslint/parser`+`eslint-plugin
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
-
-## Status: Backlog
 
 **Goal**: Determine whether `@typescript-eslint` can be bumped to 8.x without also forcing an ESLint major bump, and separately, whether/when to migrate off `.eslintrc.json` to flat config — spun off from [`INVESTIGATE-hold-dependency-upgrade-sweep.md`](INVESTIGATE-hold-dependency-upgrade-sweep.md)'s own [Q3].
 

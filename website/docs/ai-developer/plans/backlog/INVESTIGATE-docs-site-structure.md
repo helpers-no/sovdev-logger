@@ -1,3 +1,11 @@
+---
+schema: urb-plan/1
+kind: investigation
+ref: docs-site-structure
+status: backlog
+owner: sovdev-logger
+---
+
 # Investigate: Documentation site structure and Docusaurus configuration health
 
 Whether the current Docusaurus setup and docs organization actually serve their intended audiences well, what's fragile, and what's missing — triggered by retiring a stale docs-split plan and a real anchor-link bug found earlier this session.
@@ -6,7 +14,7 @@ Whether the current Docusaurus setup and docs organization actually serve their 
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
 
-## Status: Backlog — Option A (onBrokenAnchors) shipped 2026-07-14
+*Status note:* Option A (onBrokenAnchors) shipped 2026-07-14
 
 **Goal**: A grounded, evidence-based picture of the documentation site's real structural health — not a redesign for its own sake — so any follow-up work targets genuine gaps rather than guessed ones.
 

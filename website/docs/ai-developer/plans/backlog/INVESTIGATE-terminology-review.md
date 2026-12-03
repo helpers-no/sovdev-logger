@@ -1,3 +1,11 @@
+---
+schema: urb-plan/1
+kind: investigation
+ref: terminology-review
+status: backlog
+owner: sovdev-logger
+---
+
 # Investigate: Terminology review — field names and dashboard panel titles
 
 Reviews every schema field name and every dashboard panel title for clarity and accuracy, triggered by finding the dashboard's "Active Integrations" panel actually counts distinct `service_name` values, not integrations — and the maintainer asking to look hard at every term, not just that one.
@@ -5,8 +13,6 @@ Reviews every schema field name and every dashboard panel title for clarity and 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
-
-## Status: Backlog
 
 **Goal**: Decide which of the found terminology issues (dashboard-only, low-risk; and schema-field-level, real but currently low-cost to fix) are worth changing, and how.
 

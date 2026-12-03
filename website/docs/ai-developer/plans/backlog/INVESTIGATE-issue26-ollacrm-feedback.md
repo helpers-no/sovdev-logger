@@ -1,3 +1,11 @@
+---
+schema: urb-plan/1
+kind: investigation
+ref: issue26-ollacrm-feedback
+status: backlog
+owner: sovdev-logger
+---
+
 # Investigate: ollacrm's consolidated feedback (GitHub issue #26)
 
 Triages [GitHub issue #26](https://github.com/helpers-no/sovdev-logger/issues/26) — real production feedback from ollacrm's integration, covering a confirmed severity-mapping bug, a confirmed-still-present connectivity-check bug, an uninitialized-logger DX gap, three onboarding-doc gaps, and a real architectural fix for the auto-instrumentation import-order footgun — verified item-by-item against the current shipped code, not taken at face value from the issue text.
@@ -5,8 +13,6 @@ Triages [GitHub issue #26](https://github.com/helpers-no/sovdev-logger/issues/26
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
-
-## Status: Backlog
 
 **Goal**: Confirm which of the issue's claims still hold against current `main`, and for each confirmed item, either a clear one-line fix ready for a `PLAN-*.md`, or — for the two genuine design questions — a real options analysis.
 

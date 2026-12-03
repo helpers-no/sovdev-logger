@@ -1,3 +1,11 @@
+---
+schema: urb-plan/1
+kind: investigation
+ref: external-backend-verification
+status: backlog
+owner: sovdev-logger
+---
+
 # Investigate: Verifying sovdev-logger against external OTLP backends (Grafana Cloud, Azure Monitor, Google Cloud)
 
 Local UIS verification (Loki/Tempo/Prometheus via `kubectl run curlimages/curl` inside a local Kubernetes cluster) proves the TypeScript and Python implementations emit correct OTLP telemetry. It does not prove that telemetry survives contact with any real external backend — and each candidate backend turns out to need its own, genuinely separate verification tooling, not a shared abstraction.
@@ -6,7 +14,7 @@ Local UIS verification (Loki/Tempo/Prometheus via `kubectl run curlimages/curl` 
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
 
-## Status: Backlog — 2 of 4 backends done, Azure/GCP sequencing still pending
+*Status note:* 2 of 4 backends done, Azure/GCP sequencing still pending
 
 **Real verification status, checked directly (2026-07-14)**: **UIS** (local) and **Grafana Cloud** both have real, working verification tooling today — `sovdev-selftest --backend uis`, `sovdev-selftest --backend grafana-cloud`, and the fuller `tools/validation/grafana-cloud/full-consistency-check.sh`. **Azure Monitor** and **Google Cloud** remain research-only — no OTLP export or verification tooling exists for either; `sovdev-selftest` has no `--backend azure`/`--backend gcp` option at all. The only real open question is Azure vs. GCP sequencing, not "verify 3 backends" as this doc's title implies.
 

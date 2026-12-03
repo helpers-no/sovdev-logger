@@ -1,3 +1,11 @@
+---
+schema: urb-plan/1
+kind: investigation
+ref: hold-dependency-upgrade-sweep
+status: blocked
+owner: sovdev-logger
+---
+
 # Investigate: Updating every software component this project depends on
 
 Every dependency category in this repo has drifted from current — not just the OpenTelemetry packages already covered in [`INVESTIGATE-otel-dependency-upgrade.md`](../completed/INVESTIGATE-otel-dependency-upgrade.md). This investigation checks every category directly (not from memory or a Dependabot count alone) and lays out what's actually outdated, how risky each gap is, and in what order it's worth tackling them.
@@ -6,7 +14,7 @@ Every dependency category in this repo has drifted from current — not just the
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
 
-## Status: On hold — everything low-risk shipped; blocked on its two spun-off follow-ups resolving (one already has, one still needs the maintainer's answers)
+*Status note:* On hold — everything low-risk shipped; blocked on its two spun-off follow-ups resolving (one already has, one still needs the maintainer's answers)
 
 **Goal**: A prioritized, evidence-based picture of every outdated software component across this repo — TypeScript runtime deps, TypeScript dev tooling, the Docusaurus site, the small tooling packages under `tools/`, Python, GitHub Actions, and the DevContainer image — so upgrade work can be sequenced deliberately instead of guessed at.
 

@@ -1,3 +1,12 @@
+---
+schema: urb-plan/1
+kind: plan
+ref: issue26-ollacrm-feedback-fixes
+status: backlog
+owner: sovdev-logger
+investigation: issue26-ollacrm-feedback
+---
+
 # Plan: ollacrm feedback — severity, connectivity check, and the onboarding gaps
 
 Ships the verified, no-design-ambiguity half of GitHub issue #26: the `TRACE` severity collision, the connectivity check that reads a real success response as a failure, the three onboarding-doc gaps, the auto-instrumentation import-order warning, and consumer test-setup guidance — leaving the `sovdev-logger/register` preload entry point to its own follow-up plan.
@@ -5,8 +14,6 @@ Ships the verified, no-design-ambiguity half of GitHub issue #26: the `TRACE` se
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
 > - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
 > - [PLANS.md](../../PLANS.md) - Plan structure and best practices
-
-## Status: Backlog
 
 **Goal**: Fix the two confirmed code bugs from issue #26 and close its five documentation gaps, with the cross-language severity question decided rather than discovered later by the comparator.
 
