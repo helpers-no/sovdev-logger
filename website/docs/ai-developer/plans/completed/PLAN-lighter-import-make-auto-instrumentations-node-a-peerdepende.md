@@ -2,12 +2,13 @@
 schema: urb-plan/1
 kind: plan
 ref: lighter-import-make-auto-instrumentations-node-a-peerdepende
-status: active
+status: completed
 owner: sovdev-logger
 created: 2026-12-04
 work_items: [2455]
 investigation: lighter-import-optional-auto-instrumentation
 started: 2026-12-04
+completed: 2026-12-04
 ---
 
 # Lighter import: make auto-instrumentations-node a peerDependency
@@ -96,3 +97,7 @@ Docusaurus builds with no broken links.
 - [x] A migration/release note exists (`typescript/CHANGELOG.md`), naming the dropped automatic `http`/`undici` spans explicitly
 - [x] `ollacrm` and (via `urb-agents-maintainer`) `crm-fields` are notified once shipped (bus #2504, #2505)
 - [x] `1PRIORITY.md` and the investigation doc reflect what shipped (updated when the decision was made, 1e5219e)
+
+## How it ended
+
+completed
