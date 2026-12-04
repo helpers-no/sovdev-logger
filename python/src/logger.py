@@ -477,7 +477,13 @@ class InternalSovdevLogger:
     def map_to_python_level(self, level: str) -> int:
         """Map custom log levels to Python logging levels."""
         level_map = {
-            "trace": logging.DEBUG,  # Python doesn't have TRACE, map to DEBUG
+            # Permanent, decided cross-language exception (not an unfixed bug):
+            # stdlib logging has no TRACE level, and OTel's std_to_otel() hard-
+            # floors any level below 10 (DEBUG) to UNSPECIFIED, so representing
+            # a real TRACE here would mean bypassing LoggingHandler entirely.
+            # TypeScript emits a real, distinct TRACE (fixed 2026-12-04). See
+            # PLAN-issue26-ollacrm-feedback-fixes.md for the decision record.
+            "trace": logging.DEBUG,
             "debug": logging.DEBUG,
             "info": logging.INFO,
             "warn": logging.WARNING,

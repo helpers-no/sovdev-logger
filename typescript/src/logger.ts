@@ -319,7 +319,7 @@ class open_telemetry_winston_transport extends TransportStream {
   log(info: any, callback: () => void): void {
     // Map log levels to OpenTelemetry severity (lowercase to match SOVDEV_LOGLEVELS)
     const severity_map: { [key: string]: SeverityNumber } = {
-      trace: SeverityNumber.DEBUG,
+      trace: SeverityNumber.TRACE, // Real severity now (see sovdev_winston_levels) -- was DEBUG until 2026-12-04
       debug: SeverityNumber.DEBUG,
       info: SeverityNumber.INFO,
       warn: SeverityNumber.WARN,
@@ -495,7 +495,7 @@ function createTransports(serviceName?: string): winston.transport[] {
     transports.push(
       new open_telemetry_winston_transport({
         serviceName: serviceName,
-        level: 'debug', // Include all levels actually used (see sovdev_winston_levels)
+        level: 'trace', // Include all levels actually used (see sovdev_winston_levels)
       })
     );
     diag_log('📡 OpenTelemetry Winston transport configured');
@@ -506,17 +506,26 @@ function createTransports(serviceName?: string): winston.transport[] {
 
 /**
  * Custom Winston levels, needed because Winston's built-in npm level set has
- * no `fatal` level at all -- without this, `fatal` had nowhere to go and
- * collapsed into `error` everywhere (the on-disk "level" field, the OTLP
- * severityText/severityNumber, all of it), indistinguishable from a plain
- * error call. Winston's convention is LOWER number = MORE severe. `trace`
- * is deliberately not listed here: it still collapses into `debug` (see
- * `map_to_winston_level()`) -- fixing that one needs a cross-language
- * decision this fix doesn't make; see `PLAN-issue26-ollacrm-feedback-fixes.md`.
+ * neither `fatal` nor `trace` -- without this, both had nowhere to go and
+ * collapsed into `error`/`debug` everywhere (the on-disk "level" field, the
+ * OTLP severityText/severityNumber, all of it), indistinguishable from a
+ * plain error/debug call. Winston's convention is LOWER number = MORE severe.
+ * `trace` is a TypeScript-only fix (decided 2026-12-04, see
+ * `PLAN-issue26-ollacrm-feedback-fixes.md`): Python's OTel logging bridge
+ * can't represent a level below DEBUG without bypassing it entirely, so
+ * Python's `trace`->`DEBUG` mapping stays, permanently and by design, not as
+ * an unfixed bug -- a recorded cross-language conformance exception.
  */
 const sovdev_winston_levels = {
-  levels: { fatal: 0, error: 1, warn: 2, info: 3, debug: 4 },
-  colors: { fatal: 'red bold', error: 'red', warn: 'yellow', info: 'green', debug: 'blue' },
+  levels: { fatal: 0, error: 1, warn: 2, info: 3, debug: 4, trace: 5 },
+  colors: {
+    fatal: 'red bold',
+    error: 'red',
+    warn: 'yellow',
+    info: 'green',
+    debug: 'blue',
+    trace: 'gray',
+  },
 };
 winston.addColors(sovdev_winston_levels.colors);
 
@@ -532,7 +541,7 @@ let baseLogger: winston.Logger;
 function initializeWinstonLogger(serviceName: string): void {
   baseLogger = winston.createLogger({
     levels: sovdev_winston_levels.levels,
-    level: 'debug', // Least severe level actually used (trace collapses into debug)
+    level: 'trace', // Least severe level actually used
     transports: createTransports(serviceName),
     exitOnError: false, // Don't exit on handled exceptions
   });
@@ -801,7 +810,7 @@ class internal_sovdev_logger {
   private map_to_winston_level(level: string): string {
     switch (level.toLowerCase()) {
       case 'trace':
-        return 'debug'; // Winston doesn't have trace, map to debug
+        return 'trace'; // Real level now (see sovdev_winston_levels) -- was 'debug' until 2026-12-04
       case 'debug':
         return 'debug';
       case 'info':

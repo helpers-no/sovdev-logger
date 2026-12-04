@@ -6,12 +6,14 @@
  */
 
 export const SOVDEV_LOGLEVELS = {
-  TRACE: 'trace', // Detailed trace information (very verbose). KNOWN LIMITATION:
-  // written out as DEBUG everywhere (file, console, OTLP) -- Winston has no
-  // built-in trace level and this hasn't been fixed yet. See
-  // typescript/README.md's "Choosing a Log Level" section and
-  // PLAN-issue26-ollacrm-feedback-fixes.md for why (a cross-language
-  // conformance question, not a one-line fix).
+  TRACE: 'trace', // Detailed trace information (very verbose). Fixed in
+  // TypeScript 2026-12-04: a real, distinct level everywhere (file, console,
+  // OTLP severityNumber TRACE). The Python implementation maps this to DEBUG
+  // permanently, by design, not as an unfixed bug -- its OTel logging bridge
+  // can't represent a level below DEBUG without bypassing the standard
+  // LoggingHandler entirely. See typescript/README.md's "Choosing a Log
+  // Level" section and PLAN-issue26-ollacrm-feedback-fixes.md for the
+  // decision record.
   DEBUG: 'debug', // Debug information for development
   INFO: 'info', // Informational messages
   WARN: 'warn', // Warning messages (potential issues)

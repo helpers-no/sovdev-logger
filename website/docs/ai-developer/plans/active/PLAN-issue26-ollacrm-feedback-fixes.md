@@ -107,6 +107,25 @@ Terje, directly in conversation: fix FATAL now, and document the TRACE problem s
 
 Terje asked directly whether item 2 should be done too. It's an isolated, zero-ambiguity bug (no cross-language decision, no behavior change for any currently-passing case — 204 was simply misclassified into the generic error branch), so it shipped: see task 2.2 and the matching Acceptance Criterion above for the fix and how it was verified. Phase 3 (onboarding docs) and Phase 4 (live-backend verification, both for this item and for TRACE/FATAL) remain untouched.
 
+### 2026-12-04, later still: the TRACE decision made — Option (b), fixed in TypeScript
+
+Terje asked directly to decide the TRACE question from Phase 1's (a')/(b)/(c). Decided **(b)**: fix TRACE in TypeScript, record Python's `TRACE`→`DEBUG` mapping as a permanent, recorded conformance exception rather than a pending bug. Reasoning: (a') requires bypassing Python's standard OTel logging bridge entirely (`LoggingHandler`/`std_to_otel()` hard-floor anything below `DEBUG` to `UNSPECIFIED`, confirmed by reading the real `opentelemetry-sdk` source, task 1.1) — a materially larger, riskier change for a verbosity level nobody has asked to filter by exact severity value (`ollacrm` confirmed no exact-level filters, task 1.3). (c) throws away a now-trivial TypeScript-side fix, since the custom Winston levels infrastructure already exists from the FATAL fix.
+
+**Checked before deciding, not assumed:** the fixed E2E comparison scenario (`typescript/test/e2e/company-lookup/company-lookup.ts`) only calls `sovdev_log()` at `INFO`/`ERROR` — never `TRACE` — confirmed by `grep`. So `compare-with-master.sh python` cannot see a TRACE divergence from this change; there is no comparator exception to record in CI, only in documentation. (`dct-exec`/devcontainer-toolbox isn't available in this environment, so the comparator itself wasn't run — this is a static-code conclusion, not a live-run confirmation; flagging the method.)
+
+**What shipped (`typescript/src/logger.ts`):**
+- `sovdev_winston_levels` gained `trace: 5` (below `debug: 4`) and a `trace: 'gray'` color.
+- Root logger threshold and the OTel transport's per-transport threshold both changed from `'debug'` to `'trace'` (the new least-severe level actually used).
+- `map_to_winston_level()`'s `case 'trace'` now returns `'trace'` instead of `'debug'`.
+- `severity_map`'s `trace` entry changed from `SeverityNumber.DEBUG` to `SeverityNumber.TRACE` (now live and correctly reached, same as `fatal`'s entry already was).
+- Verified end-to-end with a real run, all 6 levels: `dev.log`'s `"level"` field shows `"trace"` literally (was `"debug"`); `error.log` (threshold `level: 'error'`) correctly still excludes it (priority 5 > error's priority 1).
+
+**Python (`python/src/logger.py`, `python/src/log_levels.py`):** no behavior change — `"trace": logging.DEBUG` mapping stays exactly as it was. Both files' comments rewritten to state this is a decided, permanent exception (with the reasoning and a pointer to this plan), not an unfixed gap matching a stale "Severity: 1" claim that never matched what Python actually emits.
+
+**Docs (`typescript/README.md`, `typescript/CHANGELOG.md`):** README's TRACE warning rewritten — TypeScript is fixed, Python's divergence is named explicitly as a recorded exception, not a shared limitation. `CHANGELOG.md` gained an entry naming both the `FATAL` (already shipped 2026-12-03) and `TRACE` level changes by their exact field-value effect, for anyone who queries/alerts on exact severity values across both languages.
+
+**Not done:** no unit test (same unit-test-harness gap as every other fix this session); Phase 4's live-backend verification (a real TRACE log read back from Grafana Cloud, task 4.2) — what's recorded above is a local run only, same caveat as the FATAL fix carried.
+
 ---
 
 ## Phase 1: Decide the TRACE severity question across both languages
@@ -116,8 +135,8 @@ Do this first. It is the only part of this plan with a real decision in it, and 
 ### Tasks
 
 - [x] 1.1 **Answered 2026-12-04** — see the addendum above. `opentelemetry-sdk` 1.45.3's `std_to_otel()` hard-floors any level number below 10 to `SeverityNumber.UNSPECIFIED`, with no override hook in `LoggingHandler._translate()`. A custom level below `DEBUG` does NOT reach the exporter as `TRACE`. Verified by installing the real package and reading its source, not assumed.
-- [x] 1.2 **FATAL decided and shipped 2026-12-04** (see addendum above) — fix it alone in TypeScript, zero Python impact, zero conformance risk. **TRACE remains undecided** between (a')/(b)/(c); only the narrower "document it as a known limitation for now" call was made, not a code fix or a permanent conformance exception.
-- [ ] 1.3 Still open for TRACE's eventual fix (not needed for the FATAL fix that shipped, which has no migration/stored-query impact since Python's FATAL handling didn't change). Partial answer already on record in `INVESTIGATE-cli-short-lived-process-findings-from-urb-ollacrm-crm-fields.md`: `ollacrm` confirmed no exact-level-value filter on their side; `crm-fields` hasn't weighed in.
+- [x] 1.2 **FATAL decided and shipped 2026-12-03.** **TRACE decided and shipped 2026-12-04** — Option (b): fix in TypeScript, record Python's mapping as a permanent conformance exception. See the later 2026-12-04 addendum above for the full fix and reasoning.
+- [x] 1.3 **Answered, not fully re-verified against crm-fields specifically.** `ollacrm` confirmed no exact-level-value filter on their side (`INVESTIGATE-cli-short-lived-process-findings-from-urb-ollacrm-crm-fields.md`); `crm-fields` never weighed in on this specific question (their later bus answers, #2497/relayed, were about auto-instrumentation spans, a different topic). Decided to proceed anyway: this is a narrow verbosity level, and the change is purely additive going forward (old stored records stay `debug`, only new TypeScript-origin TRACE calls emit `trace` from now on) — there is no migration of existing data, only a go-forward divergence for anyone who later writes an exact-severity query spanning both languages.
 - [x] 1.4 Decision and reasoning recorded — see the 2026-12-04 addendum above.
 
 ### Validation
@@ -130,7 +149,7 @@ User confirms the decision. Nothing has been implemented yet, deliberately.
 
 ### Tasks
 
-- [x] 2.1 (FATAL only) — `map_to_winston_level()` fixed, plus `sovdev_winston_levels` added for the Winston custom-levels setup it required. See 2026-12-04 addendum for exact detail. **(TRACE half still open**, not done.)
+- [x] 2.1 **Both FATAL and TRACE fixed.** `map_to_winston_level()` fixed for both; `sovdev_winston_levels` covers all 6 levels (`fatal`/`error`/`warn`/`info`/`debug`/`trace`). See the two 2026-12-04 addenda above for exact detail.
 - [x] 2.2 Item 2 (204-connectivity bug) — **fixed 2026-12-04**. `testEndpoint()`'s success check (`typescript/src/logger.ts`, the `res.on('end', ...)` handler) was `res.statusCode === 200 || res.statusCode === 202`; added `|| res.statusCode === 204`. Verified both ways with a real mock HTTP server: reverted the fix and confirmed `sovdev_test_otlp_connection()` reports `logs: { reachable: false, error: "HTTP 204: No Content" }` against a server returning 204 for `/v1/logs` (reproducing the bug exactly as described), then restored the fix and confirmed it reports `{ reachable: true }` for all three signals. `npm run build` and `npm run lint` both pass.
 - [ ] 2.3 No unit test added — no unit-test harness exists in this repo today; verified with a real manual run instead (recorded in the 2026-12-04 addendum). Revisit if/when a unit-test harness is added for another reason.
 - [x] 2.4 (for the FATAL fix only) `npm run build && npm run lint` in `typescript/` — both pass.
@@ -142,7 +161,7 @@ cd typescript && npm run build && npm run lint && npm test
 tools/validation/uis/compare-with-master.sh python
 ```
 
-The comparator must pass. If Phase 1 chose (b), it will legitimately show the severity divergence — in that case the recorded exception is what makes the run acceptable, and it must be named in the output, not silently tolerated.
+Phase 1 chose (b). The comparator was not run live (`dct-exec`/devcontainer-toolbox not available in this environment) — checked statically instead that the fixed E2E scenario never calls `sovdev_log()` at `TRACE`, so no divergence is expected in practice. If this is ever re-verified live and a TRACE divergence does appear, this addendum is the recorded exception that makes it acceptable — it must still be named in the output, not silently tolerated.
 
 ---
 
@@ -186,9 +205,9 @@ User confirms the TRACE severity is correct in the live backend and that `sovdev
 
 ## Acceptance Criteria
 
-- [ ] A TRACE-level **and** a FATAL-level log each arrive in a real backend with the severity the Phase 1 decision specifies — verified by reading it back, not by inspecting the map
+- [ ] A TRACE-level **and** a FATAL-level log each arrive in a real backend with the severity the Phase 1 decision specifies — verified by reading it back, not by inspecting the map (local run done for both; live-backend read-back, task 4.2, still open)
 - [x] `sovdev_test_otlp_connection()` reports reachable for any 2xx, verified against a real endpoint that returns 204 — **done 2026-12-04**, against a local mock server, not yet against a live backend (that's task 4.3, still open)
-- [ ] `compare-with-master.sh python` passes, or fails only on a divergence recorded and dated in this plan
+- [ ] `compare-with-master.sh python` passes, or fails only on a divergence recorded and dated in this plan — not run live (no `dct-exec` locally); statically confirmed the E2E scenario never exercises TRACE, so no divergence is expected
 - [ ] All three onboarding gaps documented, with the ServiceNow warning ahead of the first test-log step
 - [ ] Import-order warning in the onboarding guide and the README quick-start, framed as a workaround
 - [ ] A "Testing your integration" section exists, separate from the contributor one

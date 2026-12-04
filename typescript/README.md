@@ -351,7 +351,9 @@ Choose your path:
 
 If you're not sure whether a new call site should be `WARN` or `ERROR`: ask "does this need someone paged right now, or just visible if they go looking?" `WARN` for the latter, `ERROR` for the former.
 
-**⚠️ `TRACE` is not a distinct level on disk or in OTLP today — it is silently written out as `DEBUG`.** Winston (the underlying logger) has no built-in `trace` level, and this library hasn't added one. If you log at `TRACE`, every file/console entry and every exported OTLP record shows `"level":"debug"` / `severityNumber: DEBUG` — there is no way to query for TRACE calls specifically, and no warning is printed when this happens. Use `TRACE` only where "distinguishable from DEBUG" doesn't matter to you yet; a fix is tracked (cross-language, since this library's Python implementation has the same gap) but not yet scheduled. `FATAL` had the identical problem until 2026-12-04 — it's now fixed and written out as its own real level everywhere, distinct from `ERROR`.
+**`TRACE` is a real, distinct level in TypeScript** (fixed 2026-12-04, same as `FATAL`) — file, console, and OTLP (`severityNumber: TRACE`) all show it as its own level, never collapsed into `DEBUG`.
+
+**⚠️ Cross-language exception: Python's implementation still emits `TRACE` as `DEBUG`, permanently, by design.** Python's standard OpenTelemetry logging bridge hard-floors any level below `DEBUG` to `UNSPECIFIED` with no override hook, so representing a real `TRACE` there would mean bypassing the standard logging handler entirely — judged not worth it for a verbosity level nobody has needed to filter by exact severity value. If you run both languages against the same backend and query by `severityNumber`, a `TRACE` call looks identical to a `DEBUG` call **only for the Python side** — this is a recorded, accepted conformance exception, not a bug. See `PLAN-issue26-ollacrm-feedback-fixes.md` for the decision record.
 
 ---
 
