@@ -36,11 +36,11 @@ Stop bundling `@opentelemetry/auto-instrumentations-node` (80 `@opentelemetry` p
 
 ### Tasks
 
-- [ ] 1.1 Remove the static top-level `import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';` (line 32 of `typescript/src/logger.ts`) — a static import throws at module load if the package isn't installed, which would break every consumer, not just ones relying on auto-instrumentation.
-- [ ] 1.2 Inside `configure_opentelemetry()`, replace the unconditional `getNodeAutoInstrumentations({...})` call with a lazy, guarded load: try `require('@opentelemetry/auto-instrumentations-node')` inside a `try`/`catch`, keeping the exact same per-instrumentation config object (`winston`/`http` enabled, `fs`/`dns` disabled) when it succeeds, and falling back to an empty `instrumentations: []` array with a `diag_log` message when the `require` throws (module not found). Follows the existing `require('http')`/`require('https')` pattern already used in `testEndpoint()` in the same file, for consistency.
-- [ ] 1.3 Update the two `diag_log` lines right after SDK construction (currently assume auto-instrumentation is always present) to say whether it's actually active or not, so the init banner doesn't claim Winston/HTTP auto-instrumentation when the package wasn't found.
-- [ ] 1.4 Verify with a real run, twice: once with `@opentelemetry/auto-instrumentations-node` present in `node_modules` (today's default — confirm no behavior change, same init banner, same instrumentations), once with it removed from `node_modules` entirely (simulating a consumer who didn't install the peer dependency — confirm `sovdev_initialize()` does not throw, manual `sovdev_log`/`sovdev_start_span`/`sovdev_end_span` calls work identically, and the init banner reflects that auto-instrumentation is not active).
-- [ ] 1.5 `npm run build && npm run lint` — must pass in both configurations above (presence of the package is a `node_modules` state, not a compile-time difference, so a single build covers both; only the runtime check in 1.4 differs).
+- [x] 1.1 Removed the static top-level import.
+- [x] 1.2 Replaced with a lazy `require()` inside `try`/`catch` in `configure_opentelemetry()`, same per-instrumentation config (`winston`/`http` enabled, `fs`/`dns` disabled) when it succeeds, `instrumentations: []` plus a `diag_log` fallback message when it's missing. Matches the existing `require('http')`/`require('https')` pattern in `testEndpoint()`.
+- [x] 1.3 Init banner now says "Auto-instrumentation includes Winston and HTTP integration" only when the require succeeded, and a distinct "not installed" message when it didn't.
+- [x] 1.4 Verified with real runs, both ways: with the package present, output is byte-for-byte the same banner as before this change; with it physically removed from `node_modules` (not just unconfigured), `sovdev_initialize()`, `sovdev_log()`, `sovdev_start_span()`/`sovdev_end_span()`, and `sovdev_shutdown()` all completed cleanly, exit code 0, correct fallback diagnostic printed.
+- [x] 1.5 `npm run build && npm run lint` both pass.
 
 ### Validation
 
@@ -55,9 +55,9 @@ cd typescript && npm run build && npm run lint
 
 ### Tasks
 
-- [ ] 2.1 Move `@opentelemetry/auto-instrumentations-node` from `dependencies` to `peerDependencies` in `typescript/package.json`, keeping its current version range. Add `peerDependenciesMeta: { "@opentelemetry/auto-instrumentations-node": { "optional": true } }` so `npm install` does not warn/fail when a consumer doesn't have it installed.
-- [ ] 2.2 Confirm no other file in `typescript/src/` imports from `@opentelemetry/auto-instrumentations-node` besides the one call site fixed in Phase 1 (`grep -r` the whole `src/` tree) — this must be the only place the dependency is touched, or the lazy-load fix in 1.2 doesn't actually make it optional.
-- [ ] 2.3 Real install test: in a scratch directory, `npm pack` the library, install it fresh with `npm install` **and no auto-instrumentations-node already present**, confirm it installs without that package in `node_modules` and without an `npm install` warning/error about a missing required peer. Then separately `npm install @opentelemetry/auto-instrumentations-node` alongside it and confirm the library picks it up (per Phase 1's test 1.4).
+- [x] 2.1 Moved to `peerDependencies` (same version range, `^0.78.0`), added `peerDependenciesMeta.optional: true`. Also added as a `devDependency` (same version) so this repo's own `npm install`, build, lint, and E2E tests keep having it available — a published package's `devDependencies` are never installed for consumers, so this doesn't undo the optionality.
+- [x] 2.2 Confirmed by `grep -rn "auto-instrumentations-node" src/` — only the one call site in `logger.ts` (the comment, the `require`, and the fallback message).
+- [x] 2.3 Real `npm pack` + fresh install in two scratch directories: without the peer, 124 packages installed, 92MB `node_modules`, no npm warning, `sovdev_initialize()`/`sovdev_log()`/`sovdev_shutdown()` all worked. With `@opentelemetry/auto-instrumentations-node` installed alongside, 126MB `node_modules`, identical init banner to before this change.
 
 ### Validation
 
@@ -72,9 +72,9 @@ cd typescript && npm run build
 
 ### Tasks
 
-- [ ] 3.1 `typescript/README.md`: document that `@opentelemetry/auto-instrumentations-node` is now an optional peer dependency — what it adds (automatic spans for `http`, `winston`, and whatever else a consumer's stack touches from the 41-package list), how to install it (`npm install @opentelemetry/auto-instrumentations-node`), and that manual `sovdev_log`/`sovdev_start_span`/`sovdev_end_span` calls work identically with or without it. Cross-reference the existing import-order warning (task 3.2 of `PLAN-issue26-ollacrm-feedback-fixes.md`) since it applies here too — the peer dependency, once installed, is subject to the same footgun.
-- [ ] 3.2 Add a version/migration note (this repo has no `CHANGELOG.md` — add it to the README's existing version-history location, or create one if the maintainer prefers) stating plainly, by name, that upgrading drops the automatic `http`/`undici` instrumentation unless the peer dependency is installed — per `ollacrm`'s explicit request (bus #2455/#2495) that this not be a silent drop.
-- [ ] 3.3 Reply on the bus to `ollacrm` (direct) and to `urb-agents-maintainer` (for relay to `crm-fields`) once shipped: what changed, what to do if they want auto-instrumentation back (`npm install @opentelemetry/auto-instrumentations-node`), and for `crm-fields` specifically, that the Node runtime metrics it was receiving go with it unless it installs the peer dependency too.
+- [x] 3.1 Added a new "Automatic Instrumentation (Optional)" section to `typescript/README.md`, right after Quick Start: what the peer dependency adds, how to install it, that manual calls are unaffected, why the change was made (with both consumers' actual findings cited), and the import-order caveat stated in prose (the other plan's dedicated README section doesn't exist yet, so this doesn't link to a nonexistent anchor).
+- [x] 3.2 Created `typescript/CHANGELOG.md` (none existed) — an "Unreleased" entry naming the dropped automatic spans explicitly and linking back to the README section, per `ollacrm`'s request that this not be silent.
+- [x] 3.3 Sent: bus #2504 to `ollacrm` directly, bus #2505 to `urb-agents-maintainer` for relay to `crm-fields` (naming the one real loss for them — the free runtime metrics — explicitly, not glossed over).
 
 ### Validation
 
@@ -88,11 +88,11 @@ Docusaurus builds with no broken links.
 
 ## Acceptance Criteria
 
-- [ ] `typescript/package.json` has no unconditional dependency on `@opentelemetry/auto-instrumentations-node` — it is a `peerDependency` with `peerDependenciesMeta.optional: true`
-- [ ] A fresh `npm install` of the package, with the peer not installed, succeeds with no warning/error, and `sovdev_initialize()` works (manual logging and manual spans, no crash, no auto-instrumentation)
-- [ ] Installing `@opentelemetry/auto-instrumentations-node` alongside restores identical behavior to today — same instrumentations enabled/disabled, verified by a real run
-- [ ] `npm run build` and `npm run lint` pass
-- [ ] README documents the optional dependency, how to install it, and what's lost without it
-- [ ] A migration/release note exists, naming the dropped automatic `http`/`undici` spans explicitly
-- [ ] `ollacrm` and (via `urb-agents-maintainer`) `crm-fields` are notified once shipped
-- [ ] `1PRIORITY.md` and the investigation doc reflect what shipped
+- [x] `typescript/package.json` has no unconditional dependency on `@opentelemetry/auto-instrumentations-node` — it is a `peerDependency` with `peerDependenciesMeta.optional: true`
+- [x] A fresh `npm install` of the package, with the peer not installed, succeeds with no warning/error, and `sovdev_initialize()` works (manual logging and manual spans, no crash, no auto-instrumentation) — verified in a scratch consumer directory
+- [x] Installing `@opentelemetry/auto-instrumentations-node` alongside restores identical behavior to today — same instrumentations enabled/disabled, verified by a real run
+- [x] `npm run build` and `npm run lint` pass
+- [x] README documents the optional dependency, how to install it, and what's lost without it
+- [x] A migration/release note exists (`typescript/CHANGELOG.md`), naming the dropped automatic `http`/`undici` spans explicitly
+- [x] `ollacrm` and (via `urb-agents-maintainer`) `crm-fields` are notified once shipped (bus #2504, #2505)
+- [x] `1PRIORITY.md` and the investigation doc reflect what shipped (updated when the decision was made, 1e5219e)

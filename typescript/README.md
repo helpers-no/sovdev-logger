@@ -121,6 +121,25 @@ npx tsx test.ts
 
 ---
 
+## Automatic Instrumentation (Optional)
+
+`npm install sovdev-logger` does **not** install `@opentelemetry/auto-instrumentations-node` — as of this version it's an optional peer dependency, not bundled automatically. Everything above (manual `sovdev_log()` calls, and `sovdev_start_span()`/`sovdev_end_span()` for correlating multiple calls under one trace) works identically either way.
+
+What the peer dependency adds, if you install it:
+
+```bash
+npm install @opentelemetry/auto-instrumentations-node
+```
+
+- Automatic spans for inbound HTTP/HTTPS requests and outbound `http`/`undici` (`fetch()`) calls, plus 39 other instrumentation plugins for libraries like Postgres, MySQL, Redis, gRPC, and the AWS SDK — see [OpenTelemetry's own list](https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/metapackages/auto-instrumentations-node#supported-instrumentations) for the full set.
+- Node runtime metrics (`nodejs.eventloop.*`, `v8js.memory.*`, `v8js.gc.duration`).
+
+**Why this changed:** the package bundles 41 instrumentation plugins (~43MB, ~80 `@opentelemetry` packages) regardless of whether your app uses any of what they instrument — a real cost for install size, container image size, and cold-start time that most consumers were paying for nothing. Two real production consumers were checked directly before this changed: neither had an automatic span actually reaching their backend (a separate, already-tracked import-order issue silently prevented the patches from attaching), so this is not expected to remove working instrumentation for most existing integrations — but if you installed `sovdev-logger` before this version and depend on the automatic spans, **install the peer dependency explicitly to keep them.**
+
+One caveat that applies whether or not you use this library: auto-instrumentation only patches modules that haven't been imported yet when the SDK starts. If anything in your app imports `http`-or-`fetch`-using code before `sovdev_initialize()` runs — which is normal in an ES module, where static imports are fully evaluated before your own top-level code — the patches may silently never attach. Verify with a real request and a real trace if this matters to you, don't assume from config alone.
+
+---
+
 ## What You Get Automatically
 
 ```

@@ -29,7 +29,6 @@ import { SEMRESATTRS_DEPLOYMENT_ENVIRONMENT } from '@opentelemetry/semantic-conv
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
-import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs';
 import { PeriodicExportingMetricReader, MeterProvider } from '@opentelemetry/sdk-metrics';
 import { BatchSpanProcessor, BasicTracerProvider } from '@opentelemetry/sdk-trace-base';
@@ -1153,12 +1152,17 @@ function configure_opentelemetry(
     // it was awaiting these separate, NodeSDK-internal pipelines). Passing
     // empty arrays here stops NodeSDK from creating them at all; this file's
     // own providers remain the only ones ever doing real exporting.
-    const sdk = new NodeSDK({
-      resource,
-      spanProcessors: [],
-      metricReaders: [],
-      logRecordProcessors: [],
-      instrumentations: [
+    // @opentelemetry/auto-instrumentations-node is an optional peerDependency
+    // (not a direct dependency) -- a consumer who only uses manual
+    // sovdev_log()/sovdev_start_span()/sovdev_end_span() calls doesn't pay for
+    // its 41 bundled instrumentation plugins. Loaded lazily so a missing peer
+    // doesn't crash every consumer, only ones who wanted auto-instrumentation.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let instrumentations: any[] = [];
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { getNodeAutoInstrumentations } = require('@opentelemetry/auto-instrumentations-node');
+      instrumentations = [
         getNodeAutoInstrumentations({
           // Enable Winston instrumentation for automatic trace context injection
           '@opentelemetry/instrumentation-winston': { enabled: true },
@@ -1168,11 +1172,23 @@ function configure_opentelemetry(
           '@opentelemetry/instrumentation-fs': { enabled: false },
           '@opentelemetry/instrumentation-dns': { enabled: false },
         }),
-      ],
+      ];
+      diag_log('🔍 Auto-instrumentation includes Winston and HTTP integration');
+    } catch {
+      diag_log(
+        '📦 @opentelemetry/auto-instrumentations-node not installed -- continuing without auto-instrumentation (manual sovdev_log/sovdev_start_span/sovdev_end_span calls work the same either way)'
+      );
+    }
+
+    const sdk = new NodeSDK({
+      resource,
+      spanProcessors: [],
+      metricReaders: [],
+      logRecordProcessors: [],
+      instrumentations,
     });
 
     diag_log('🔗 OpenTelemetry SDK initialized for', service_name);
-    diag_log('🔍 Auto-instrumentation includes Winston and HTTP integration');
 
     return { sdk, loggerProvider: logger_provider, tracerProvider: tracer_provider };
   } catch (error) {
