@@ -2,11 +2,12 @@
 schema: urb-plan/1
 kind: plan
 ref: lighter-import-make-auto-instrumentations-node-a-peerdepende
-status: backlog
+status: active
 owner: sovdev-logger
 created: 2026-12-04
 work_items: [2455]
 investigation: lighter-import-optional-auto-instrumentation
+started: 2026-12-04
 ---
 
 # Lighter import: make auto-instrumentations-node a peerDependency
