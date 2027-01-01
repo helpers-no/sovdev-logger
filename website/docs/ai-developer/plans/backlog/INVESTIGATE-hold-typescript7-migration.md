@@ -11,8 +11,8 @@ owner: sovdev-logger
 Whether and how to move this repo's 5 `package.json` files off `typescript@^5.7.2`/`~6.0.3` and onto `7.0.2`, given a confirmed regression that breaks ambient Node global type resolution.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 *Status note:* [Q1]–[Q5] answered 2026-07-14; recommendation is now **wait**, not migrate
 

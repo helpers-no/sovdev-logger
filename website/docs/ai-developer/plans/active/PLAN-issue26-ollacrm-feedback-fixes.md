@@ -13,8 +13,8 @@ started: 2026-12-03
 Ships the verified, no-design-ambiguity half of GitHub issue #26: the `TRACE`/`FATAL` severity collision (broadened 2026-12-03 — see addendum below; FATAL has the identical bug and the real fix is a different line than originally scoped), the connectivity check that reads a real success response as a failure, the three onboarding-doc gaps, the auto-instrumentation import-order warning, and consumer test-setup guidance — leaving the `sovdev-logger/register` preload entry point to its own follow-up plan.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 **Goal**: Fix the two confirmed code bugs from issue #26 and close its five documentation gaps, with the cross-language severity question decided rather than discovered later by the comparator.
 

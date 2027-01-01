@@ -11,8 +11,8 @@ owner: sovdev-logger
 Whether the current Docusaurus setup and docs organization actually serve their intended audiences well, what's fragile, and what's missing — triggered by retiring a stale docs-split plan and a real anchor-link bug found earlier this session.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 *Status note:* Option A (onBrokenAnchors) shipped 2026-07-14
 

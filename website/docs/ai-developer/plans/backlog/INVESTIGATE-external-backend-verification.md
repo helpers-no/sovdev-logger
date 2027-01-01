@@ -11,8 +11,8 @@ owner: sovdev-logger
 Local UIS verification (Loki/Tempo/Prometheus via `kubectl run curlimages/curl` inside a local Kubernetes cluster) proves the TypeScript and Python implementations emit correct OTLP telemetry. It does not prove that telemetry survives contact with any real external backend — and each candidate backend turns out to need its own, genuinely separate verification tooling, not a shared abstraction.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 *Status note:* 2 of 4 backends done, Azure/GCP sequencing still pending
 
