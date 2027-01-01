@@ -18,4 +18,4 @@ This About section explains **what the project is** and **why it's built this wa
 - **[Using sovdev-logger](./using/index.md)** — quickstarts, configuration, and log structure, for people using the library in their application.
 - **[Contributor documentation](./contributor/index.md)** — the specification and implementation contract, for people building or maintaining a language port.
 
-> How we plan and build this project — the investigation → plan → implementation flow, git rules — is in the [AI Developer Workflow](./ai-developer/README.md) section, a process framework shared with sibling Red Cross Norway repos rather than product documentation.
+> How we plan and build this project — the investigation → plan → implementation flow, git rules — is in the [AI Developer Workflow](./ai-developer/URB-README.md) section, a process framework shared with sibling Red Cross Norway repos rather than product documentation.
