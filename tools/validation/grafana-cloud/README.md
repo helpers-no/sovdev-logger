@@ -43,7 +43,7 @@ Matches how this project's maintainer originally verified changes by hand: write
 2. Validates `dev.log`'s format against the JSON Schema.
 3. Queries Loki, Prometheus, and Tempo, each with `--compare-with` against that same file. Tempo's search index lags behind Loki/Prometheus (confirmed empirically) — this step polls with backoff (up to ~60s) rather than failing on the first attempt.
 
-Exit code 0 only if every step passes. **This is the gate referenced in `PLANS.md`: before a change to `typescript/src/**.ts` is pushed to main, this script must exit 0** — it now runs for real in CI too, see below.
+Exit code 0 only if every step passes. **This is the gate referenced in `URB-PLANS.md`: before a change to `typescript/src/**.ts` is pushed to main, this script must exit 0** — it now runs for real in CI too, see below.
 
 By default it uses your own personal dev credentials (`.env` in this directory, `.env.grafana-cloud` in the E2E test directory). The `GRAFANA_CLOUD_*` env vars must already be present in the environment before calling it — it never sources a `.env` file itself, so it can't silently override credentials you set up on purpose. Use `--env-file PATH` to point the E2E test step at different application credentials (e.g. CI's own).
 

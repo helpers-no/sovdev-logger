@@ -40,14 +40,14 @@ sovdev-logger/
 ├── .devcontainer.extend/         — project-specific devcontainer setup (enabled tools/services)
 │
 └── website/docs/ai-developer/    — this folder
-    ├── README.md, WORKFLOW.md, PLANS.md, GIT.md,
-    ├── TALK.md, WORKTREE.md, DEVCONTAINER.md
-    ├── project-sovdev-logger.md  — this file
+    ├── URB-README.md, URB-WORKFLOW.md, URB-PLANS.md, URB-GIT.md,
+    ├── URB-COORDINATION.md, URB-SECURITY.md, URB-VERIFICATION.md
+    ├── project.md                — this file
     └── plans/                     — INVESTIGATE-*.md + PLAN-*.md
         ├── backlog/                — 1PRIORITY.md lives here (triage view)
         ├── active/
         ├── completed/
-        └── talk/                   — AI-to-AI testing sessions (TALK.md protocol)
+        └── talk/                   — AI-to-AI testing sessions (URB-COORDINATION.md protocol)
 ```
 
 ---
@@ -67,7 +67,7 @@ Read the [Contributor documentation](https://sovdev-logger.sovereignsky.no/contr
 
 ## Devcontainer
 
-**Uses a devcontainer** — see [`DEVCONTAINER.md`](DEVCONTAINER.md), it applies in full. `.devcontainer/devcontainer.json` is the thin, managed config pointing at `ghcr.io/helpers-no/devcontainer-toolbox`; project-specific setup (which tools/services auto-install) lives in `.devcontainer.extend/`, not in `.devcontainer/` itself.
+**Uses a devcontainer.** `.devcontainer/devcontainer.json` is the thin, managed config pointing at `ghcr.io/helpers-no/devcontainer-toolbox`; project-specific setup (which tools/services auto-install) lives in `.devcontainer.extend/`, not in `.devcontainer/` itself. (There used to be a project-level devcontainer page in this folder; it was dropped in the 2027-01-01 doc refresh since nothing in it was project-specific — the devcontainer-toolbox project's own docs are the authority on working inside it.)
 
 ---
 
@@ -90,7 +90,7 @@ Unlike noclickops's docs site, there is no content-generator script here — doc
 
 ## Platform: GitHub
 
-This repo is on **GitHub** (`https://github.com/helpers-no/sovdev-logger`, forked from `norwegianredcross/sovdev-logger`), not Azure DevOps — use the **GitHub Operations (`gh`) section of [`GIT.md`](GIT.md)** for PR mechanics here. There is no `AZURE-DEVOPS.md` in this folder (dropped, since this repo never touches Azure DevOps); if a future repo in this org needs it, pull it back in from `noclickops`'s copy.
+This repo is on **GitHub** (`https://github.com/helpers-no/sovdev-logger`, forked from `norwegianredcross/sovdev-logger`), not Azure DevOps — use the **GitHub Operations (`gh`) section of [`URB-GIT.md`](URB-GIT.md)** for PR mechanics here. There is no Azure DevOps page in this folder (dropped, since this repo never touches Azure DevOps).
 
 ---
 
@@ -102,11 +102,30 @@ No language implementation may drift from the [Contributor documentation](https:
 
 ### Always work on a branch — never commit directly to `main`
 
-Required flow: **branch → commit → push → PR → merge**. This repo lives on GitHub; PR mechanics are `gh pr create` / `gh pr merge` (see [`GIT.md`](GIT.md)).
+Required flow: **branch → commit → push → PR → merge**. This repo lives on GitHub; PR mechanics are `gh pr create` / `gh pr merge` (see [`URB-GIT.md`](URB-GIT.md)).
 
 ### Two related-but-separate repos in this org
 
 `helpers-no/sovdev-logger` (this repo) is unrelated in *purpose* to `helpers-no/devcontainer-toolbox`, `helpers-no/noclickops`, and `ollacrm`, but shares the same devcontainer and AI-developer-workflow conventions with them. The `website/docs/ai-developer/` framework docs in this folder were originally copied from `noclickops`, then refreshed from `ollacrm`'s more mature version (one-line-abstract convention for plan/investigation/talk headers, cluster naming for grouped investigations, `plans/talk/` for in-repo AI-to-AI testing sessions, `plans/backlog/1PRIORITY.md` for triage) — meant to stay portable across all of them.
+
+---
+
+## Keeping `plans/backlog/1PRIORITY.md` current
+
+`plans/backlog/1PRIORITY.md` is the priority view across all open `INVESTIGATE-*.md` files — it tiers them by what to investigate next, what to defer pending prerequisites, and what's still an idea (not a real investigation yet). It's a triage tool, not a roadmap.
+
+Update it when any of the following happens:
+
+- A new `INVESTIGATE-*.md` is added to `backlog/` → place it in the right tier.
+- An INVESTIGATE moves to `completed/` → strike its row, promote its Tier-3 dependents up if their prerequisite just landed.
+- A child PLAN of an INVESTIGATE ships → re-rank the parent INVESTIGATE if the partial completion changes its priority.
+- An idea (Tier 4) becomes concrete enough to investigate → promote it to a real tier with a brief rationale.
+
+The doc itself explains how to use it (see its "How to use this doc" section). Re-rank quarterly or after every 3 INVESTIGATEs ship — whichever comes first.
+
+## `plans/talk/` is rendered as docs here
+
+This repo keeps its AI-to-AI testing sessions under `plans/talk/`, and that folder is rendered by the Docusaurus site as a `generated-index` page — its card blurb is auto-derived from each talk file's one-line description, the first prose line immediately after the H1 (same convention as PLAN/INVESTIGATE headers — see [`URB-PLANS.md`](URB-PLANS.md) → "Header"). Without that line, the generated card shows the raw `**Date**: …` line instead of a useful summary, so don't skip it when starting a new talk file.
 
 ---
 
