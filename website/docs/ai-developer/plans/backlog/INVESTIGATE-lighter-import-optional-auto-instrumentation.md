@@ -13,8 +13,8 @@ work_items: [2455]
 Whether `sovdev-logger` should stop pulling in every `@opentelemetry/auto-instrumentations-node` plugin unconditionally, and if so, by what packaging shape — spun out from item 7 of `INVESTIGATE-cli-short-lived-process-findings-from-urb-ollacrm-crm-fields.md` (tier 5 there) since it's a real design decision, not a bug fix, and the parent investigation's other items are all shipped or separately tracked.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 **Goal**: Decide whether a lighter-weight import path is worth building, and if so, which shape (optional peerDependency, second entry point, or neither) — not to implement anything yet.
 

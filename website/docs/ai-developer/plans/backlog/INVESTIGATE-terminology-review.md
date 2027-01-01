@@ -11,8 +11,8 @@ owner: sovdev-logger
 Reviews every schema field name and every dashboard panel title for clarity and accuracy, triggered by finding the dashboard's "Active Integrations" panel actually counts distinct `service_name` values, not integrations — and the maintainer asking to look hard at every term, not just that one.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 **Goal**: Decide which of the found terminology issues (dashboard-only, low-risk; and schema-field-level, real but currently low-cost to fix) are worth changing, and how.
 

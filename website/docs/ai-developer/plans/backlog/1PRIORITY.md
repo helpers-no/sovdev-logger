@@ -20,7 +20,7 @@ tool, not a roadmap.
   code: verify the remainder, harvest anything still open into a new
   investigation or Tier 5 idea, then move the file to `completed/` with a
   historical banner.
-- Update triggers ([PLANS.md](../../PLANS.md)): new INVESTIGATE lands → tier
+- Update triggers ([URB-PLANS.md](../../URB-PLANS.md)): new INVESTIGATE lands → tier
   it; one completes → strike it and promote dependents; a child PLAN ships
   → re-rank the parent. Full re-rank quarterly or after every 3 ships.
 

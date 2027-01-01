@@ -11,8 +11,8 @@ owner: sovdev-logger
 Every dependency category in this repo has drifted from current — not just the OpenTelemetry packages already covered in [`INVESTIGATE-otel-dependency-upgrade.md`](../completed/INVESTIGATE-otel-dependency-upgrade.md). This investigation checks every category directly (not from memory or a Dependabot count alone) and lays out what's actually outdated, how risky each gap is, and in what order it's worth tackling them.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 *Status note:* On hold — everything low-risk shipped; blocked on its two spun-off follow-ups resolving (one already has, one still needs the maintainer's answers)
 

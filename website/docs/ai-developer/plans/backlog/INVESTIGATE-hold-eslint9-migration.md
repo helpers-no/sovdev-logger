@@ -11,8 +11,8 @@ owner: sovdev-logger
 Whether to bump `eslint` (8→10) and `@typescript-eslint/parser`+`eslint-plugin` (7→8) in `typescript/`, given ESLint 9's mandatory flat-config migration — and a real finding that the two upgrades are less coupled than the open Dependabot PRs assume.
 
 > **IMPLEMENTATION RULES:** Before implementing this plan, read and follow:
-> - [WORKFLOW.md](../../WORKFLOW.md) - The implementation process
-> - [PLANS.md](../../PLANS.md) - Plan structure and best practices
+> - [URB-WORKFLOW.md](../../URB-WORKFLOW.md) - The implementation process
+> - [URB-PLANS.md](../../URB-PLANS.md) - Plan structure and best practices
 
 **Goal**: Determine whether `@typescript-eslint` can be bumped to 8.x without also forcing an ESLint major bump, and separately, whether/when to migrate off `.eslintrc.json` to flat config — spun off from [`INVESTIGATE-hold-dependency-upgrade-sweep.md`](INVESTIGATE-hold-dependency-upgrade-sweep.md)'s own [Q3].
 
